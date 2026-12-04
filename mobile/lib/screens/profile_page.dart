@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/app_data_bus.dart';
 import '../widgets/retro_widgets.dart';
+import 'categories_page.dart';
 import 'login_screen.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -131,10 +133,13 @@ class _ProfilePageState extends State<ProfilePage> {
         _emailController.text.trim(),
         imagePath: _pickedImage?.path,
       );
-      setState(() {
-        _avatarUrl = updatedUser['avatar_url'];
-        _pickedImage = null; // Clear picked image preview as it has been uploaded
-      });
+      if (mounted) {
+        setState(() {
+          _avatarUrl = updatedUser['avatar_url'];
+          _pickedImage = null; // Clear picked image preview as it has been uploaded
+        });
+      }
+      AppDataBus().notifyProfileChanged();
       _showSnackbar('Profil berhasil diperbarui!');
     } catch (e) {
       _showSnackbar(e.toString().replaceAll('Exception: ', ''), isError: true);
@@ -158,6 +163,7 @@ class _ProfilePageState extends State<ProfilePage> {
         parentEmail: _parentEmailController.text.trim(),
         monthlyBudget: budget,
       );
+      AppDataBus().notifyProfileChanged();
       _showSnackbar('Pengaturan orang tua berhasil disimpan!');
     } catch (e) {
       _showSnackbar(e.toString().replaceAll('Exception: ', ''), isError: true);
@@ -213,9 +219,9 @@ class _ProfilePageState extends State<ProfilePage> {
               onPressed: () async {
                 await _apiService.logout();
                 if (context.mounted) {
-                  Navigator.of(context).pop();
-                  Navigator.of(context).pushReplacement(
+                  Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
                     MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    (route) => false,
                   );
                 }
               },
@@ -442,8 +448,30 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 32),
-      
+                    const SizedBox(height: 24),
+
+                    // Category Management Shortcut
+                    RetroButton(
+                      backgroundColor: RetroColors.yellow,
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const CategoriesPage()),
+                        );
+                      },
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.category_outlined, color: RetroColors.black),
+                          const SizedBox(width: 8),
+                          Text(
+                            'KELOLA KATEGORI',
+                            style: RetroTextStyles.pixel(fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
                     // Logout Button
                     RetroButton(
                       backgroundColor: RetroColors.redLight,

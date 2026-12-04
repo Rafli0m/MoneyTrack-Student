@@ -1,5 +1,3 @@
-import React from 'react';
-
 // Retro Pixel Art Mascot — MoneyTrack Robot
 export const MascotSvg = ({ width = 100, height = 100, className = "", style = {} }) => (
   <svg

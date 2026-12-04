@@ -1,11 +1,11 @@
 {
-    "name": "mobile",
-    "short_name": "mobile",
+    "name": "MoneyTrack Student",
+    "short_name": "MoneyTrack",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#E8E0D0",
+    "theme_color": "#FFD93D",
+    "description": "Aplikasi manajemen keuangan mahasiswa.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

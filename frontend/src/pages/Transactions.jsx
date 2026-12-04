@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
-  Table, Button, Space, Tag, Typography, Input, Select, DatePicker,
+  Table, Space, Tag, Typography, Input, Select, DatePicker,
   Popconfirm, message, Row, Col
 } from 'antd';
 import {
@@ -11,15 +11,10 @@ import transactionService from '../services/transactionService';
 import categoryService from '../services/categoryService';
 import TransactionForm from '../components/transaction/TransactionForm';
 import dayjs from 'dayjs';
+import { formatRupiah } from '../utils/format';
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
-
-const formatRupiah = (value) => {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency', currency: 'IDR', minimumFractionDigits: 0,
-  }).format(value ?? 0);
-};
 
 const Transactions = () => {
   const [transactions, setTransactions] = useState([]);
@@ -45,19 +40,24 @@ const Transactions = () => {
     }
   }, [filters]);
 
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     try {
       const data = await categoryService.getAll();
       setCategories(data);
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchTransactions();
-    fetchCategories();
-  }, [filters]);
+    const loadCategories = async () => { await fetchCategories(); };
+    loadCategories();
+  }, [fetchCategories]);
+
+  useEffect(() => {
+    const loadTx = async () => { await fetchTransactions(); };
+    loadTx();
+  }, [fetchTransactions]);
 
   const handleTableChange = (pag) => {
     fetchTransactions(pag.current, pag.pageSize);
@@ -78,7 +78,7 @@ const Transactions = () => {
       await transactionService.delete(id);
       message.success('Transaksi berhasil dihapus');
       fetchTransactions(pagination.current, pagination.pageSize);
-    } catch (err) {
+    } catch {
       message.error('Gagal menghapus transaksi');
     }
   };
@@ -285,6 +285,7 @@ const Transactions = () => {
           rowKey="id"
           loading={loading}
           pagination={pagination}
+          scroll={{ x: 'max-content' }}
           onChange={handleTableChange}
           size="middle"
         />

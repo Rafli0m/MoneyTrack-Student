@@ -1,19 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Row, Col, Button, Modal, Form, Input, InputNumber, DatePicker, Space, Popconfirm, message, Spin, Alert } from 'antd';
+import { useEffect, useState, useCallback } from 'react';
+import { Row, Col, Button, Modal, Form, Input, InputNumber, DatePicker, Space, Popconfirm, message, Alert } from 'antd';
 import { Plus, Pencil, Trash2, TrendingUp, TrendingDown, Trophy, PiggyBank, Clock, Target } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import savingGoalService from '../services/savingGoalService';
 import authService from '../services/authService';
 import { useAuth } from '../context/AuthContext';
 import dayjs from 'dayjs';
-
-const formatRupiah = (value) =>
-  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(value ?? 0);
+import { formatRupiah } from '../utils/format';
 
 const GoalCard = ({ goal, onEdit, onDelete, onAdjust }) => {
-  const percent = Math.min(100, Math.round((goal.terkumpul_nominal / goal.target_nominal) * 100));
+  const targetVal = parseFloat(goal.target_nominal || 0);
+  const savedVal = parseFloat(goal.terkumpul_nominal || 0);
+  const percent = targetVal > 0 ? Math.min(100, Math.round((savedVal / targetVal) * 100)) : 0;
   const isAchieved = goal.status === 'achieved';
-  const daysLeft = dayjs(goal.target_tanggal).diff(dayjs(), 'day');
+  const daysLeft = dayjs(goal.target_tanggal).startOf('day').diff(dayjs().startOf('day'), 'day');
 
   return (
     <div className="goal-card">
@@ -130,13 +130,37 @@ const SavingGoals = () => {
   const [goalForm] = Form.useForm();
   const [adjustForm] = Form.useForm();
   const [isEditMode, setIsEditMode] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
   const streak = user?.saving_streak || 0;
 
-  useEffect(() => {
-    fetchGoals();
+  const fetchGoals = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await savingGoalService.getAll();
+      setGoals(data);
+    } catch (err) {
+      console.error(err);
+      setError('Gagal memuat target tabungan.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    const init = async () => {
+      await fetchGoals();
+      try {
+        const freshUser = await authService.getUser();
+        if (freshUser) updateUser(freshUser);
+      } catch {
+        // ignore offline streak refresh error
+      }
+    };
+    init();
+  }, [fetchGoals, updateUser]);
 
   const generateStreakCanvas = async () => {
     await document.fonts.ready;
@@ -291,27 +315,13 @@ const SavingGoals = () => {
           okText: 'BUKA WHATSAPP',
           onOk: () => {
             const urlEncodedText = encodeURIComponent(text);
-            window.open(`https://api.whatsapp.com/send?text=${urlEncodedText}`, '_blank');
+            window.open(`https://api.whatsapp.com/send?text=${urlEncodedText}`, '_blank', 'noopener,noreferrer');
           }
         });
       }
     } catch (err) {
       console.error(err);
       message.error({ content: 'Gagal membagikan foto streak.', key: 'generating_streak' });
-    }
-  };
-
-  const fetchGoals = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await savingGoalService.getAll();
-      setGoals(data);
-    } catch (err) {
-      console.error(err);
-      setError('Gagal memuat target tabungan.');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -329,10 +339,14 @@ const SavingGoals = () => {
   };
 
   const handleGoalSubmit = async (values) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       const payload = { ...values, target_tanggal: values.target_tanggal.format('YYYY-MM-DD') };
       if (isEditMode && selectedGoal) {
-        await savingGoalService.update(selectedGoal.id, payload);
+        const { terkumpul_nominal: _ignored, ...updatePayload } = payload;
+        void _ignored;
+        await savingGoalService.update(selectedGoal.id, updatePayload);
         message.success('Target berhasil diperbarui!');
       } else {
         await savingGoalService.create(payload);
@@ -345,7 +359,9 @@ const SavingGoals = () => {
       setGoalModalVisible(false);
       fetchGoals();
     } catch (err) {
-      message.error('Gagal menyimpan target tabungan');
+      message.error(err?.response?.data?.message || 'Gagal menyimpan target tabungan');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -354,6 +370,8 @@ const SavingGoals = () => {
   };
 
   const handleAdjustSubmit = async (values) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       if (adjustType === 'add') {
         const result = await savingGoalService.addFunds(selectedGoal.id, values.nominal);
@@ -383,7 +401,10 @@ const SavingGoals = () => {
       setAdjustModalVisible(false);
       fetchGoals();
     } catch (err) {
-      message.error('Gagal menyesuaikan saldo tabungan');
+      const apiErr = err?.response?.data?.errors?.nominal?.[0] || err?.response?.data?.message;
+      message.error(apiErr || 'Gagal menyesuaikan saldo tabungan');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -513,20 +534,20 @@ const SavingGoals = () => {
             </Col>
             <Col span={12}>
               <Form.Item name="terkumpul_nominal" label="Awal (Rp)" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} min={0} placeholder="0" formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} parser={(v) => v.replace(/\./g, '')} disabled={isEditMode} />
+                <InputNumber style={{ width: '100%' }} min={0} placeholder="0" formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} parser={(v) => (v ? `${v}`.replace(/\./g, '') : '')} disabled={isEditMode} />
               </Form.Item>
             </Col>
           </Row>
           <Form.Item name="target_tanggal" label="Tanggal Target" rules={[{ required: true, message: 'Wajib diisi' }]}>
-            <DatePicker style={{ width: '100%' }} disabledDate={(c) => c && c < dayjs().endOf('day')} />
+            <DatePicker style={{ width: '100%' }} disabledDate={(c) => c && c < dayjs().startOf('day')} />
           </Form.Item>
           <Form.Item name="keterangan" label="Catatan">
             <Input.TextArea rows={2} placeholder="Catatan opsional..." />
           </Form.Item>
           <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
             <Space>
-              <Button onClick={() => setGoalModalVisible(false)}>Batal</Button>
-              <Button type="primary" htmlType="submit">SIMPAN</Button>
+              <Button onClick={() => setGoalModalVisible(false)} disabled={submitting}>Batal</Button>
+              <Button type="primary" htmlType="submit" loading={submitting}>SIMPAN</Button>
             </Space>
           </Form.Item>
         </Form>
@@ -548,7 +569,7 @@ const SavingGoals = () => {
         <Form form={adjustForm} layout="vertical" onFinish={handleAdjustSubmit} style={{ marginTop: 8 }}>
           <Form.Item name="nominal" label="Nominal (Rp)" rules={[
             { required: true, message: 'Wajib diisi' },
-            ({ getFieldValue }) => ({
+            () => ({
               validator(_, value) {
                 if (!value) return Promise.resolve();
                 if (adjustType === 'withdraw' && value > parseFloat(selectedGoal?.terkumpul_nominal || 0)) {
@@ -558,12 +579,12 @@ const SavingGoals = () => {
               },
             }),
           ]}>
-            <InputNumber style={{ width: '100%' }} min={1} autoFocus placeholder="50.000" formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} parser={(v) => v.replace(/\./g, '')} />
+            <InputNumber style={{ width: '100%' }} min={1} autoFocus placeholder="50.000" formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} parser={(v) => (v ? `${v}`.replace(/\./g, '') : '')} />
           </Form.Item>
           <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
             <Space>
-              <Button onClick={() => setAdjustModalVisible(false)}>Batal</Button>
-              <Button type="primary" htmlType="submit" style={{
+              <Button onClick={() => setAdjustModalVisible(false)} disabled={submitting}>Batal</Button>
+              <Button type="primary" htmlType="submit" loading={submitting} style={{
                 background: adjustType === 'add' ? 'var(--retro-green)' : 'var(--retro-red)',
                 borderColor: adjustType === 'add' ? 'var(--retro-green)' : 'var(--retro-red)',
                 color: 'white',

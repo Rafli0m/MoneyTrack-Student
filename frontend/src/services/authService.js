@@ -23,9 +23,14 @@ const authService = {
   },
 
   logout: async () => {
-    await api.post('/logout');
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    try {
+      await api.post('/logout');
+    } catch {
+      // Clear local session even if server logout fails
+    } finally {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+    }
   },
 
   getUser: async () => {

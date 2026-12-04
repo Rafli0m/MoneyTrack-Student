@@ -13,13 +13,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $trustedProxies = env('TRUSTED_PROXIES', '127.0.0.1,172.16.0.0/12,10.0.0.0/8');
+        $middleware->trustProxies(
+            at: $trustedProxies === '*' ? '*' : array_filter(array_map('trim', explode(',', $trustedProxies)))
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*'),
         );
-        $exceptions->report(function (\Illuminate\Validation\ValidationException $e) {
-            \Illuminate\Support\Facades\Log::error('Validation failed: ' . json_encode($e->errors()));
-        });
     })->create();

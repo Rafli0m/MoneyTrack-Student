@@ -225,7 +225,6 @@ const AppLayout = () => {
             borderTop:      '3px solid var(--retro-black)',
             cursor:         'pointer',
             color:          'var(--text-primary)',
-            fontSize:       14,
             background:     'var(--retro-gray)',
             fontFamily:     'var(--font-pixel)',
             fontSize:       18,

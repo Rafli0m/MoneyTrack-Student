@@ -1,16 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Table, Tag, Input, DatePicker, Select, Modal, Divider, message, Row, Col } from 'antd';
-import { Eye, Search, RotateCcw, Filter, FileText, Heart } from 'lucide-react';
+import { useEffect, useState, useCallback } from 'react';
+import { Table, Tag, Input, DatePicker, Select, Modal, message, Row, Col } from 'antd';
+import { Eye, Search, RotateCcw, Filter, FileText, Heart, Download } from 'lucide-react';
 import transactionService from '../services/transactionService';
 import categoryService from '../services/categoryService';
 import settingsService from '../services/settingsService';
 import dayjs from 'dayjs';
 import { useAuth } from '../context/AuthContext';
+import { formatRupiah } from '../utils/format';
 
 const { RangePicker } = DatePicker;
-
-const formatRupiah = (value) =>
-  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(value ?? 0);
 
 const Reports = () => {
   const { user } = useAuth();
@@ -32,16 +30,11 @@ const Reports = () => {
 
 
 
-  useEffect(() => {
-    fetchCategories();
-    fetchTransactions(1, pageSize, filters);
+  const fetchCategories = useCallback(async () => {
+    try { const data = await categoryService.getAll(); setCategories(data); } catch (err) { console.error(err); }
   }, []);
 
-  const fetchCategories = async () => {
-    try { const data = await categoryService.getAll(); setCategories(data); } catch (err) { console.error(err); }
-  };
-
-  const fetchTransactions = async (page, limit, activeFilters) => {
+  const fetchTransactions = useCallback(async (page, limit, activeFilters) => {
     setLoading(true);
     try {
       const params = { page, per_page: limit, ...activeFilters };
@@ -49,7 +42,15 @@ const Reports = () => {
       setTransactions(response.data); setTotal(response.total);
     } catch (err) { console.error(err); message.error('Gagal memuat data'); }
     finally { setLoading(false); }
-  };
+  }, []);
+
+  useEffect(() => {
+    const init = async () => {
+      await fetchCategories();
+      await fetchTransactions(1, 10, { date_from: '', date_to: '', category_id: '', tipe: '', search: '' });
+    };
+    init();
+  }, [fetchCategories, fetchTransactions]);
 
   const handleTableChange = (pagination) => {
     setCurrentPage(pagination.current); setPageSize(pagination.pageSize);
@@ -72,7 +73,17 @@ const Reports = () => {
       const settings = await settingsService.get();
       const budget = parseFloat(settings?.monthly_budget || 0);
 
-      const response = await transactionService.getAll({ ...filters, per_page: 1000 });
+      // Scope Parent Report to selected date range, or default to current month so it matches monthly_budget
+      const reportDateFrom = filters.date_from || dayjs().startOf('month').format('YYYY-MM-DD');
+      const reportDateTo = filters.date_to || dayjs().endOf('month').format('YYYY-MM-DD');
+
+      const response = await transactionService.getAll({
+        ...filters,
+        tipe: '',
+        date_from: reportDateFrom,
+        date_to: reportDateTo,
+        per_page: 1000,
+      });
       const list = response.data || [];
       let income = 0, expense = 0; const catTotals = {};
       list.forEach(t => {
@@ -101,7 +112,48 @@ const Reports = () => {
         topCategories: topCats
       });
       message.destroy('generating'); setParentModalVisible(true);
-    } catch (err) { message.error({ content: 'Gagal', key: 'generating' }); }
+    } catch { message.error({ content: 'Gagal menyusun laporan', key: 'generating' }); }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      message.loading({ content: 'Mengekspor CSV...', key: 'exporting_csv' });
+      const response = await transactionService.getAll({ ...filters, page: 1, per_page: 1000 });
+      const list = response.data || [];
+      if (list.length === 0) {
+        message.info({ content: 'Tidak ada data transaksi untuk diekspor.', key: 'exporting_csv' });
+        return;
+      }
+
+      const escapeCsv = (val) => {
+        const raw = `${val ?? ''}`;
+        // Mitigate CSV Formula Injection (CWE-1236) in Excel / Calc / Sheets
+        const safe = /^[\s\t\r\n]*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+      const header = ['Tanggal', 'Tipe', 'Kategori', 'Keterangan', 'Nominal'];
+      const rows = list.map((t) => [
+        dayjs(t.tanggal).format('YYYY-MM-DD'),
+        t.tipe === 'income' ? 'Pemasukan' : 'Pengeluaran',
+        t.category?.nama_kategori || 'Lainnya',
+        t.keterangan || '',
+        parseFloat(t.nominal || 0),
+      ]);
+
+      const csvContent = '\uFEFF' + [header, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `moneytrack-laporan-${dayjs().format('YYYY-MM-DD')}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      message.success({ content: `Berhasil mengekspor ${list.length} transaksi ke CSV!`, key: 'exporting_csv' });
+    } catch {
+      message.error({ content: 'Gagal mengekspor CSV', key: 'exporting_csv' });
+    }
   };
 
   const columns = [
@@ -131,7 +183,10 @@ const Reports = () => {
           <div className="page-title">Laporan</div>
           <div className="page-subtitle">Filter atau buat laporan untuk orang tua</div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-primary" onClick={handleExportCsv}>
+            <Download size={14} /> EKSPOR CSV
+          </button>
           <button className="btn btn-secondary" onClick={handleGenerateParentReport}>
             <Eye size={14} /> LAPORAN ORANG TUA
           </button>
@@ -169,6 +224,7 @@ const Reports = () => {
       {/* Table */}
       <div className="card anim-fade-up anim-d2">
         <Table columns={columns} dataSource={transactions} rowKey="id" loading={loading}
+          scroll={{ x: 'max-content' }}
           pagination={{ current: currentPage, pageSize, total, showSizeChanger: true, pageSizeOptions: ['10', '20', '50'], showTotal: (t) => `Total ${t}`, style: { padding: '12px 16px', fontFamily: 'var(--font)' } }}
           onChange={handleTableChange} size="middle" />
       </div>

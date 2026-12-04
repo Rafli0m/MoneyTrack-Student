@@ -1,25 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Row, Col, Modal, Form, Input, ColorPicker, Space, Popconfirm, message, Spin } from 'antd';
-import { Plus, Pencil, Trash2, Tag, Hash } from 'lucide-react';
+import { useEffect, useState, useCallback } from 'react';
+import { Row, Col, Modal, Form, Input, ColorPicker, Popconfirm, message } from 'antd';
+import { Plus, Pencil, Trash2, Hash } from 'lucide-react';
 import categoryService from '../services/categoryService';
-
-
-const getCategoryIcon = (name) => {
-  const cleanName = (name || '').toLowerCase().trim();
-  if (cleanName.includes('belanja') || cleanName.includes('shop')) return '/images/categories/shopping.png';
-  if (cleanName.includes('hiburan') || cleanName.includes('entertainment') || cleanName.includes('main') || cleanName.includes('game')) return '/images/categories/entertainment.png';
-  if (cleanName.includes('sehat') || cleanName.includes('kesehatan') || cleanName.includes('obat') || cleanName.includes('medical') || cleanName.includes('health')) return '/images/categories/health.png';
-  if (cleanName.includes('makan') || cleanName.includes('food') || cleanName.includes('minum')) return '/images/categories/food.png';
-  if (cleanName.includes('didik') || cleanName.includes('sekolah') || cleanName.includes('kuliah') || cleanName.includes('buku') || cleanName.includes('education')) return '/images/categories/education.png';
-  if (cleanName.includes('tagihan') || cleanName.includes('bill') || cleanName.includes('listrik') || cleanName.includes('air') || cleanName.includes('pulsa') || cleanName.includes('telepon') || cleanName.includes('internet')) return '/images/categories/bills.png';
-  if (cleanName.includes('trans') || cleanName.includes('jalan') || cleanName.includes('ojek') || cleanName.includes('bus') || cleanName.includes('mobil') || cleanName.includes('motor') || cleanName.includes('transport')) return '/images/categories/transport.png';
-  return '/images/categories/others.png';
-};
-
-const stripEmojis = (text) => {
-  if (!text) return '';
-  return text.replace(/[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDC00-\uDFFF]/g, '').trim();
-};
+import { getCategoryIcon, stripEmojis } from '../utils/format';
 
 const Categories = () => {
   const [categories, setCategories] = useState([]);
@@ -29,9 +12,7 @@ const Categories = () => {
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => { fetchCategories(); }, []);
-
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     setLoading(true);
     try {
       const data = await categoryService.getAll();
@@ -41,7 +22,12 @@ const Categories = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const load = async () => { await fetchCategories(); };
+    load();
+  }, [fetchCategories]);
 
   const handleAdd = () => {
     setEditRecord(null);
@@ -74,7 +60,7 @@ const Categories = () => {
     try {
       const values = await form.validateFields();
       setSubmitting(true);
-      if (typeof values.color === 'object') {
+      if (values.color && typeof values.color === 'object') {
         values.color = values.color.toHexString();
       }
       if (editRecord) {
@@ -171,16 +157,22 @@ const Categories = () => {
                 </div>
 
                 {/* Actions */}
-                <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                  <button className="btn btn-secondary btn-sm" onClick={() => handleEdit(cat)}>
-                    <Pencil size={12} /> EDIT
-                  </button>
-                  <Popconfirm title="Hapus kategori ini?" onConfirm={() => handleDelete(cat.id)} okText="Ya" cancelText="Tidak">
-                    <button className="btn btn-danger btn-sm">
-                      <Trash2 size={12} /> HAPUS
+                {cat.is_default || cat.user_id === null ? (
+                  <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <span className="badge badge-info">KATEGORI BAWAAN</span>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                    <button className="btn btn-secondary btn-sm" onClick={() => handleEdit(cat)}>
+                      <Pencil size={12} /> EDIT
                     </button>
-                  </Popconfirm>
-                </div>
+                    <Popconfirm title="Hapus kategori ini?" onConfirm={() => handleDelete(cat.id)} okText="Ya" cancelText="Tidak">
+                      <button className="btn btn-danger btn-sm">
+                        <Trash2 size={12} /> HAPUS
+                      </button>
+                    </Popconfirm>
+                  </div>
+                )}
               </div>
             </Col>
           ))}

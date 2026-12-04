@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/app_data_bus.dart';
 import '../widgets/retro_widgets.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -23,7 +24,20 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    AppDataBus().transactionsVersion.addListener(_onExternalChange);
+    AppDataBus().profileVersion.addListener(_onExternalChange);
     _fetchData();
+  }
+
+  @override
+  void dispose() {
+    AppDataBus().transactionsVersion.removeListener(_onExternalChange);
+    AppDataBus().profileVersion.removeListener(_onExternalChange);
+    super.dispose();
+  }
+
+  void _onExternalChange() {
+    if (mounted) _fetchData();
   }
 
   Future<void> _fetchData() async {
@@ -35,12 +49,14 @@ class _DashboardPageState extends State<DashboardPage> {
     try {
       final user = await _apiService.getUser();
       final data = await _apiService.getDashboard(_trendFilter);
+      if (!mounted) return;
       setState(() {
         _userData = user;
         _dashboardData = data;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = e.toString().replaceAll('Exception: ', '');
         _isLoading = false;
@@ -97,48 +113,58 @@ class _DashboardPageState extends State<DashboardPage> {
           final double expHeight = maxVal > 0 ? (exp / maxVal) * 110 : 0;
           final double incHeight = maxVal > 0 ? (inc / maxVal) * 110 : 0;
 
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  // Income bar (Green)
-                  if (inc > 0)
-                    Container(
-                      width: 12,
-                      height: incHeight.clamp(2.0, 110.0),
-                      decoration: BoxDecoration(
-                        color: RetroColors.greenLight,
-                        border: Border.all(color: RetroColors.black, width: 1),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      // Income bar (Green)
+                      if (inc > 0)
+                        Container(
+                          width: 10,
+                          height: incHeight.clamp(2.0, 110.0),
+                          decoration: BoxDecoration(
+                            color: RetroColors.greenLight,
+                            border: Border.all(color: RetroColors.black, width: 1),
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 10),
+                      const SizedBox(width: 2),
+                      // Expense bar (Red)
+                      if (exp > 0)
+                        Container(
+                          width: 10,
+                          height: expHeight.clamp(2.0, 110.0),
+                          decoration: BoxDecoration(
+                            color: RetroColors.redLight,
+                            border: Border.all(color: RetroColors.black, width: 1),
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 10),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      date.length > 6 ? date.substring(0, 3) : date,
+                      maxLines: 1,
+                      style: RetroTextStyles.pixel(
+                        fontSize: 12,
+                        color: RetroColors.white,
                       ),
-                    )
-                  else
-                    const SizedBox(width: 12),
-                  const SizedBox(width: 2),
-                  // Expense bar (Red)
-                  if (exp > 0)
-                    Container(
-                      width: 12,
-                      height: expHeight.clamp(2.0, 110.0),
-                      decoration: BoxDecoration(
-                        color: RetroColors.redLight,
-                        border: Border.all(color: RetroColors.black, width: 1),
-                      ),
-                    )
-                  else
-                    const SizedBox(width: 12),
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                date,
-                style: RetroTextStyles.pixel(
-                  fontSize: 12,
-                  color: RetroColors.white,
-                ),
-              ),
-            ],
+            ),
           );
         }).toList(),
       ),
@@ -270,9 +296,12 @@ class _DashboardPageState extends State<DashboardPage> {
                                       const SizedBox(height: 4),
                                       FittedBox(
                                         child: Text(
-                                          currencyFormatter.format(
-                                            parseDouble(_dashboardData?['monthly_budget']) - parseDouble(_dashboardData?['current_month_expense'])
-                                          ),
+                                          parseDouble(_dashboardData?['monthly_budget']) > 0
+                                              ? currencyFormatter.format(
+                                                  parseDouble(_dashboardData?['monthly_budget']) -
+                                                      parseDouble(_dashboardData?['current_month_expense']),
+                                                )
+                                              : 'Belum diatur',
                                           style: RetroTextStyles.pixel(
                                             fontSize: 24,
                                             fontWeight: FontWeight.bold,

@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../services/api_service.dart';
+import '../services/app_data_bus.dart';
 import '../widgets/retro_widgets.dart';
 
 class ReportsPage extends StatefulWidget {
@@ -23,6 +24,7 @@ class _ReportsPageState extends State<ReportsPage> {
   Map<String, dynamic>? _userData;
   
   // Filters
+  final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedType = ''; // '', 'income', 'expense'
   int? _selectedCategoryId;
@@ -42,7 +44,23 @@ class _ReportsPageState extends State<ReportsPage> {
   @override
   void initState() {
     super.initState();
+    AppDataBus().transactionsVersion.addListener(_onExternalChange);
+    AppDataBus().categoriesVersion.addListener(_onExternalChange);
+    AppDataBus().profileVersion.addListener(_onExternalChange);
     _loadInitialData();
+  }
+
+  @override
+  void dispose() {
+    AppDataBus().transactionsVersion.removeListener(_onExternalChange);
+    AppDataBus().categoriesVersion.removeListener(_onExternalChange);
+    AppDataBus().profileVersion.removeListener(_onExternalChange);
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onExternalChange() {
+    if (mounted) _loadInitialData();
   }
 
   Future<void> _loadInitialData() async {
@@ -107,6 +125,7 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   void _resetFilters() {
+    _searchController.clear();
     setState(() {
       _searchQuery = '';
       _selectedType = '';
@@ -129,15 +148,18 @@ class _ReportsPageState extends State<ReportsPage> {
 
     try {
       final settings = await _apiService.getSettings();
-      final dateFromStr = _dateFrom != null ? DateFormat('yyyy-MM-dd').format(_dateFrom!) : null;
-      final dateToStr = _dateTo != null ? DateFormat('yyyy-MM-dd').format(_dateTo!) : null;
+      final now = DateTime.now();
+      final effectiveFrom = _dateFrom ?? DateTime(now.year, now.month, 1);
+      final effectiveTo = _dateTo ?? DateTime(now.year, now.month + 1, 0);
+      final dateFromStr = DateFormat('yyyy-MM-dd').format(effectiveFrom);
+      final dateToStr = DateFormat('yyyy-MM-dd').format(effectiveTo);
 
-      // Fetch up to 1000 transactions for accurate report calculation
+      // Fetch transactions scoped to selected/current month so expenses align with monthly_budget
       final data = await _apiService.getTransactions(
         dateFrom: dateFromStr,
         dateTo: dateToStr,
         categoryId: _selectedCategoryId,
-        tipe: _selectedType,
+        tipe: '',
         search: _searchQuery,
         page: 1,
         perPage: 1000,
@@ -157,7 +179,9 @@ class _ReportsPageState extends State<ReportsPage> {
         } else {
           expense += nominal;
           final category = t['category'];
-          final String catName = category != null ? category['nama_kategori'] : 'Lainnya';
+          final String catName = (category is Map && category['nama_kategori'] != null)
+              ? category['nama_kategori'].toString()
+              : 'Lainnya';
           catTotals[catName] = (catTotals[catName] ?? 0.0) + nominal;
         }
       }
@@ -177,11 +201,12 @@ class _ReportsPageState extends State<ReportsPage> {
       if (_dateFrom != null && _dateTo != null) {
         period = '${DateFormat('dd MMM yyyy').format(_dateFrom!)} - ${DateFormat('dd MMM yyyy').format(_dateTo!)}';
       } else {
-        period = DateFormat('MMMM yyyy').format(DateTime.now());
+        period = DateFormat('MMMM yyyy').format(now);
       }
 
       // Pop the loading spinner
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      Navigator.of(context).pop();
 
       setState(() {
         _totalIncome = income;
@@ -192,8 +217,10 @@ class _ReportsPageState extends State<ReportsPage> {
         _periodText = period;
       });
     } catch (e) {
-      if (mounted) Navigator.of(context).pop();
-      _showSnackbar('Gagal menyusun laporan keuangan.', isError: true);
+      if (mounted) {
+        Navigator.of(context).pop();
+        _showSnackbar('Gagal menyusun laporan keuangan.', isError: true);
+      }
       rethrow;
     }
   }
@@ -823,7 +850,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         onChanged: (val) {
                           _searchQuery = val.trim();
                         },
-                        controller: TextEditingController(text: _searchQuery),
+                        controller: _searchController,
                         style: RetroTextStyles.body(fontSize: 13),
                         decoration: InputDecoration(
                           hintText: 'Cari keterangan...',
@@ -977,7 +1004,8 @@ class _ReportsPageState extends State<ReportsPage> {
                         children: [
                           Expanded(
                             child: RetroButton(
-                              height: 34,
+                              height: 38,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               backgroundColor: RetroColors.grayLight,
                               onPressed: _resetFilters,
                               child: Text(
@@ -989,7 +1017,8 @@ class _ReportsPageState extends State<ReportsPage> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: RetroButton(
-                              height: 34,
+                              height: 38,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               backgroundColor: RetroColors.yellow,
                               onPressed: _fetchTransactions,
                               child: Text(

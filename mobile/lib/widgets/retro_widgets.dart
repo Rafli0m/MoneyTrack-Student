@@ -453,21 +453,30 @@ int parseInt(dynamic value, [int defaultValue = 0]) {
 }
 
 Widget getCategoryIcon(String categoryName, {double size = 24}) {
-  String filename = 'others.png';
   final name = categoryName.toLowerCase();
-  if (name.contains('makan')) {
+  if (name.contains('tabung') || name.contains('saving')) {
+    return Image.asset(
+      'assets/images/piggy.png',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+    );
+  }
+
+  String filename = 'others.png';
+  if (name.contains('makan') || name.contains('food') || name.contains('minum')) {
     filename = 'food.png';
   } else if (name.contains('trans')) {
     filename = 'transport.png';
-  } else if (name.contains('hibur')) {
+  } else if (name.contains('hibur') || name.contains('game')) {
     filename = 'entertainment.png';
-  } else if (name.contains('didik') || name.contains('sekolah')) {
+  } else if (name.contains('didik') || name.contains('sekolah') || name.contains('kuliah')) {
     filename = 'education.png';
-  } else if (name.contains('sehat')) {
+  } else if (name.contains('sehat') || name.contains('obat')) {
     filename = 'health.png';
-  } else if (name.contains('belanja')) {
+  } else if (name.contains('belanja') || name.contains('shop')) {
     filename = 'shopping.png';
-  } else if (name.contains('tagihan') || name.contains('pulsa')) {
+  } else if (name.contains('tagihan') || name.contains('pulsa') || name.contains('listrik')) {
     filename = 'bills.png';
   }
 

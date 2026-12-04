@@ -1,4 +1,5 @@
 import { ConfigProvider } from 'antd';
+import idID from 'antd/locale/id_ID';
 import { AuthProvider } from './context/AuthContext';
 import AppRoutes from './routes/AppRoutes';
 
@@ -36,6 +37,11 @@ const theme = {
       controlHeight: 36,
       borderRadius:  0,
       fontWeight:    400,
+      primaryColor:  '#1a1a2e',
+      defaultBg:     '#D4D0C8',
+      defaultColor:  '#1a1a2e',
+      defaultHoverBg: '#E8E4DC',
+      defaultHoverColor: '#1a1a2e',
     },
     Input: {
       controlHeight: 38,
@@ -69,7 +75,7 @@ const theme = {
 
 function App() {
   return (
-    <ConfigProvider theme={theme}>
+    <ConfigProvider theme={theme} locale={idID}>
       <AuthProvider>
         <AppRoutes />
       </AuthProvider>

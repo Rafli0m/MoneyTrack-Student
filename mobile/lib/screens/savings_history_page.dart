@@ -95,7 +95,7 @@ class _SavingsHistoryPageState extends State<SavingsHistoryPage> {
   String _getCompletedDate(dynamic goal) {
     try {
       final dateStr = goal['updated_at'] ?? goal['target_tanggal'] ?? '';
-      final parsed = DateTime.parse(dateStr);
+      final parsed = DateTime.parse(dateStr).toLocal();
       return DateFormat('dd MMMM yyyy').format(parsed);
     } catch (_) {
       return goal['target_tanggal'] ?? '';
@@ -249,7 +249,7 @@ class _SavingsHistoryPageState extends State<SavingsHistoryPage> {
   }
 
   Widget _buildHistoryCard(dynamic goal) {
-    final double target = parseDouble(goal['target_nominal']);
+    final double collected = parseDouble(goal['terkumpul_nominal']);
     final String name = goal['nama_goal'] ?? '';
     final String note = goal['keterangan'] ?? '';
 
@@ -386,7 +386,7 @@ class _SavingsHistoryPageState extends State<SavingsHistoryPage> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      currencyFormatter.format(target),
+                      currencyFormatter.format(collected),
                       style: RetroTextStyles.pixel(fontSize: 18, color: RetroColors.green, fontWeight: FontWeight.bold),
                     ),
                   ],

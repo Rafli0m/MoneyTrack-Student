@@ -7,11 +7,13 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'avatar', 'saving_streak', 'last_saving_date'])]
+#[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 
 class User extends Authenticatable
@@ -36,8 +38,9 @@ class User extends Authenticatable
     {
         if ($this->last_saving_date) {
             $today = \Carbon\Carbon::today();
-            $lastDate = \Carbon\Carbon::parse($this->last_saving_date);
-            if ($today->diffInDays($lastDate, true) > 1) {
+            $lastDate = \Carbon\Carbon::parse($this->last_saving_date)->startOfDay();
+            $diff = (int) $lastDate->diffInDays($today, false);
+            if ($diff > 1 || $diff < 0) {
                 return 0;
             }
         }
@@ -49,13 +52,14 @@ class User extends Authenticatable
      */
     public function updateStreak(): void
     {
-        $today = \Carbon\Carbon::today()->format('Y-m-d');
+        $todayCarbon = \Carbon\Carbon::today();
+        $today = $todayCarbon->format('Y-m-d');
         $lastDate = $this->last_saving_date;
         $currentStreak = $this->saving_streak; // Uses accessor which handles auto-reset dynamically
         $newStreak = 1;
 
         if ($lastDate) {
-            $diff = \Carbon\Carbon::parse($today)->diffInDays(\Carbon\Carbon::parse($lastDate), true);
+            $diff = (int) \Carbon\Carbon::parse($lastDate)->startOfDay()->diffInDays($todayCarbon, false);
             if ($diff === 0) {
                 $newStreak = $currentStreak ?: 1;
             } elseif ($diff === 1) {
@@ -65,10 +69,29 @@ class User extends Authenticatable
             }
         }
 
-        $this->update([
-            'last_saving_date' => $today,
-            'saving_streak' => $newStreak,
-        ]);
+        $this->last_saving_date = $today;
+        $this->saving_streak = $newStreak;
+        $this->save();
+    }
+
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(Transaction::class);
+    }
+
+    public function categories(): HasMany
+    {
+        return $this->hasMany(Category::class);
+    }
+
+    public function savingGoals(): HasMany
+    {
+        return $this->hasMany(SavingGoal::class);
+    }
+
+    public function setting(): HasOne
+    {
+        return $this->hasOne(Setting::class);
     }
 
     /**

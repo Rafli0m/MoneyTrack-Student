@@ -12,14 +12,7 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // Create admin user
-        $admin = User::create([
-            'name' => 'Admin',
-            'email' => 'admin@moneytrack.com',
-            'password' => Hash::make('password'),
-        ]);
-
-        // Create default categories
+        // Create default categories (idempotent for repeated Docker boots)
         $categories = [
             ['nama_kategori' => 'Makanan', 'icon' => 'CoffeeOutlined', 'color' => '#f97316'],
             ['nama_kategori' => 'Transportasi', 'icon' => 'CarOutlined', 'color' => '#3b82f6'],
@@ -32,16 +25,31 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($categories as $category) {
-            Category::create($category);
+            Category::firstOrCreate(
+                ['user_id' => null, 'nama_kategori' => $category['nama_kategori']],
+                ['icon' => $category['icon'], 'color' => $category['color']]
+            );
         }
 
-        // Create default settings for admin
-        Setting::create([
-            'user_id' => $admin->id,
-            'parent_name' => 'Orang Tua',
-            'parent_phone' => '',
-            'parent_email' => '',
-            'monthly_budget' => 2000000,
-        ]);
+        // Seed demo admin account only in local/testing environments
+        if (app()->environment(['local', 'testing'])) {
+            $admin = User::firstOrCreate(
+                ['email' => 'admin@moneytrack.com'],
+                [
+                    'name' => 'Admin',
+                    'password' => Hash::make('password'),
+                ]
+            );
+
+            Setting::firstOrCreate(
+                ['user_id' => $admin->id],
+                [
+                    'parent_name' => 'Orang Tua',
+                    'parent_phone' => '',
+                    'parent_email' => '',
+                    'monthly_budget' => 2000000,
+                ]
+            );
+        }
     }
 }

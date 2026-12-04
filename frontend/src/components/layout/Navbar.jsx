@@ -1,9 +1,7 @@
-import { useState, useEffect } from 'react';
-import { Layout, Dropdown, Typography, Space, Button } from 'antd';
+import { Layout, Dropdown, Typography, Space } from 'antd';
 import {
   LogoutOutlined,
   SettingOutlined,
-  BellOutlined,
   MenuOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../../context/AuthContext';
@@ -106,15 +104,6 @@ const Navbar = ({ onMenuClick }) => {
 
       {/* Right: Actions */}
       <Space size={8}>
-        {/* Notification Button */}
-        <button
-          className="icon-btn"
-          style={{ width: 34, height: 34 }}
-          onClick={() => {}}
-        >
-          <BellOutlined style={{ fontSize: 14 }} />
-        </button>
-
         {/* Profile Dropdown */}
         <Dropdown menu={{ items: menuItems }} placement="bottomRight" trigger={['click']}>
           <div

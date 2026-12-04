@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Form, Input, InputNumber, Button, message, Row, Col } from 'antd';
 import { User, Lock, Settings, Save } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -11,7 +11,7 @@ const SectionCard = ({ icon: Icon, title, color, children }) => (
         <div style={{
           width: 32, height: 32,
           border: '2px solid var(--retro-black)',
-          background: color + '33',
+          background: `color-mix(in srgb, ${color} 22%, white)`,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           flexShrink: 0,
         }}>
@@ -47,14 +47,7 @@ const Profile = () => {
   const [avatarFile, setAvatarFile]       = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(null);
 
-  useEffect(() => {
-    fetchSettings();
-    if (user) {
-      profileForm.setFieldsValue({ name: user.name, email: user.email });
-    }
-  }, [user]);
-
-  const fetchSettings = async () => {
+  const fetchSettings = useCallback(async () => {
     try { 
       const data = await settingsService.get(); 
       setSettings(data); 
@@ -66,18 +59,45 @@ const Profile = () => {
     finally { 
       setLoading(false); 
     }
-  };
+  }, [settingsForm]);
+
+  useEffect(() => {
+    const load = async () => { await fetchSettings(); };
+    load();
+  }, [fetchSettings]);
+
+  useEffect(() => {
+    if (user) {
+      profileForm.setFieldsValue({ name: user.name, email: user.email });
+    }
+  }, [user, profileForm]);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreview) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+    };
+  }, [avatarPreview]);
 
   const handleAvatarChange = (e) => {
     const file = e.target.files[0];
     if (file) {
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/gif'];
+      if (!allowedTypes.includes(file.type)) {
+        message.error('Format foto harus JPG, PNG, atau GIF');
+        return;
+      }
       // Validate file size (max 2MB)
       if (file.size > 2 * 1024 * 1024) {
         message.error('Ukuran file maksimal 2MB');
         return;
       }
       setAvatarFile(file);
-      setAvatarPreview(URL.createObjectURL(file));
+      setAvatarPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(file);
+      });
     }
   };
 
@@ -273,7 +293,7 @@ const Profile = () => {
                     <input 
                       type="file" 
                       id="avatar-upload" 
-                      accept="image/*" 
+                      accept="image/jpeg,image/png,image/gif" 
                       style={{ display: 'none' }} 
                       onChange={handleAvatarChange} 
                     />
@@ -391,13 +411,13 @@ const Profile = () => {
                     <Form.Item name="parent_phone" label="TELEPON"><Input placeholder="08xxxxxxxxxx" style={{ height: 38 }} /></Form.Item>
                   </Col>
                   <Col xs={24} sm={8}>
-                    <Form.Item name="parent_email" label="EMAIL ORTU"><Input placeholder="email@example.com" style={{ height: 38 }} /></Form.Item>
+                    <Form.Item name="parent_email" label="EMAIL ORTU" rules={[{ type: 'email', message: 'Format email tidak valid' }]}><Input placeholder="email@example.com" style={{ height: 38 }} /></Form.Item>
                   </Col>
                   <Col xs={24}>
                     <Form.Item name="monthly_budget" label="BUDGET BULANAN (RP)">
                       <InputNumber style={{ width: '100%', maxWidth: 320, height: 38 }} min={0}
                         formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
-                        parser={(value) => value.replace(/\./g, '')} placeholder="Masukkan budget" />
+                        parser={(value) => (value ? `${value}`.replace(/\./g, '') : '')} placeholder="Masukkan budget" />
                     </Form.Item>
                   </Col>
                 </Row>

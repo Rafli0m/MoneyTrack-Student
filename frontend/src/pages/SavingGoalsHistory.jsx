@@ -1,12 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Row, Col, Popconfirm, message, Alert } from 'antd';
 import { Trash2, Trophy, ArrowLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import savingGoalService from '../services/savingGoalService';
 import dayjs             from 'dayjs';
-
-const formatRupiah = (value) =>
-  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(value ?? 0);
+import { formatRupiah } from '../utils/format';
 
 const HistoryGoalCard = ({ goal, onDelete }) => {
   // Format completed date from updated_at, using indonesian locale or fallback format
@@ -69,7 +67,7 @@ const HistoryGoalCard = ({ goal, onDelete }) => {
         <div>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font)', textTransform: 'uppercase' }}>Dana Terkumpul</div>
           <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 18, color: 'var(--retro-green)' }}>
-            {formatRupiah(goal.target_nominal)}
+            {formatRupiah(goal.terkumpul_nominal)}
           </div>
         </div>
         <div style={{ textAlign: 'right' }}>
@@ -100,11 +98,7 @@ const SavingGoalsHistory = () => {
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  useEffect(() => {
-    fetchHistoryGoals();
-  }, []);
-
-  const fetchHistoryGoals = async () => {
+  const fetchHistoryGoals = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -118,7 +112,12 @@ const SavingGoalsHistory = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const load = async () => { await fetchHistoryGoals(); };
+    load();
+  }, [fetchHistoryGoals]);
 
   const handleDeleteGoal = async (id) => {
     try {

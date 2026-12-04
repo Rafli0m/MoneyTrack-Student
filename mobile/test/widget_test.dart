@@ -6,8 +6,8 @@
 // tree, read text, and verify that the values of widget properties are correct.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/main.dart';
-import 'package:mobile/screens/login_screen.dart';
+import 'package:money_track/main.dart';
+import 'package:money_track/screens/login_screen.dart';
 
 void main() {
   testWidgets('App smoke test', (WidgetTester tester) async {

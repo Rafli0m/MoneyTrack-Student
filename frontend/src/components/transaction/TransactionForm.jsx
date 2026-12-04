@@ -1,38 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Modal, Form, Input, InputNumber, DatePicker, Select } from 'antd';
 import dayjs from 'dayjs';
 import categoryService from '../../services/categoryService';
 import dashboardService from '../../services/dashboardService';
-
-const getCategoryIcon = (name) => {
-  const cleanName = (name || '').toLowerCase().trim();
-  if (cleanName.includes('belanja') || cleanName.includes('shop')) return '/images/categories/shopping.png';
-  if (cleanName.includes('hiburan') || cleanName.includes('entertainment') || cleanName.includes('main') || cleanName.includes('game')) return '/images/categories/entertainment.png';
-  if (cleanName.includes('sehat') || cleanName.includes('kesehatan') || cleanName.includes('obat') || cleanName.includes('medical') || cleanName.includes('health')) return '/images/categories/health.png';
-  if (cleanName.includes('makan') || cleanName.includes('food') || cleanName.includes('minum')) return '/images/categories/food.png';
-  if (cleanName.includes('didik') || cleanName.includes('sekolah') || cleanName.includes('kuliah') || cleanName.includes('buku') || cleanName.includes('education')) return '/images/categories/education.png';
-  if (cleanName.includes('tagihan') || cleanName.includes('bill') || cleanName.includes('listrik') || cleanName.includes('air') || cleanName.includes('pulsa') || cleanName.includes('telepon') || cleanName.includes('internet')) return '/images/categories/bills.png';
-  if (cleanName.includes('trans') || cleanName.includes('jalan') || cleanName.includes('ojek') || cleanName.includes('bus') || cleanName.includes('mobil') || cleanName.includes('motor') || cleanName.includes('transport')) return '/images/categories/transport.png';
-  return '/images/categories/others.png';
-};
-
-const stripEmojis = (text) => {
-  if (!text) return '';
-  return text.replace(/[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDC00-\uDFFF]/g, '').trim();
-};
-
-const formatRupiah = (value) => {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency', currency: 'IDR', minimumFractionDigits: 0,
-  }).format(value ?? 0);
-};
+import { formatRupiah, stripEmojis } from '../../utils/format';
 
 const TransactionForm = ({ open, onCancel, onOk, initialValues, isEdit }) => {
   const [form] = Form.useForm();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeType, setActiveType] = useState('expense');
-  const [budgetData, setBudgetData] = useState({ budget: 0, expense: 0, income: 0 });
+  const [budgetData, setBudgetData] = useState({ budget: 0, expense: 0, balance: 0 });
 
   // Watches for Real-Time Live Preview
   const formKeterangan = Form.useWatch('keterangan', form);
@@ -43,31 +21,13 @@ const TransactionForm = ({ open, onCancel, onOk, initialValues, isEdit }) => {
   const selectedCat = categories.find((c) => c.id === formCategoryId);
   const selectedCatName = selectedCat ? selectedCat.nama_kategori : '';
 
-  useEffect(() => {
-    if (open) {
-      fetchCategories();
-      fetchBudgetData();
-      if (isEdit && initialValues) {
-        form.setFieldsValue({
-          ...initialValues,
-          tanggal: dayjs(initialValues.tanggal),
-        });
-        setActiveType(initialValues.tipe || 'expense');
-      } else {
-        form.resetFields();
-        form.setFieldsValue({ tanggal: dayjs(), tipe: 'expense' });
-        setActiveType('expense');
-      }
-    }
-  }, [open, isEdit, initialValues]);
-
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async (targetType) => {
     try {
       const data = await categoryService.getAll();
       setCategories(data);
       
       // Auto-assign "Lainnya" category if on income tab and no category_id is set yet
-      if (activeType === 'income' && !form.getFieldValue('category_id')) {
+      if (targetType === 'income' && !form.getFieldValue('category_id')) {
         const defaultCat = data.find(
           (c) =>
             c.nama_kategori.toLowerCase().includes('lain') ||
@@ -80,20 +40,39 @@ const TransactionForm = ({ open, onCancel, onOk, initialValues, isEdit }) => {
     } catch (err) {
       console.error(err);
     }
-  };
+  }, [form]);
 
-  const fetchBudgetData = async () => {
+  const fetchBudgetData = useCallback(async () => {
     try {
       const result = await dashboardService.getData();
       setBudgetData({
         budget: result.monthly_budget || 0,
-        expense: result.total_expense || 0,
-        income: result.total_income || 0,
+        expense: result.current_month_expense ?? result.total_expense ?? 0,
+        balance: result.all_time_balance ?? ((result.total_income || 0) - (result.total_expense || 0)),
       });
     } catch (err) {
       console.error('Failed to fetch budget status:', err);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const targetType = isEdit && initialValues ? (initialValues.tipe || 'expense') : 'expense';
+    const initForm = async () => {
+      if (isEdit && initialValues) {
+        form.setFieldsValue({
+          ...initialValues,
+          tanggal: dayjs(initialValues.tanggal),
+        });
+      } else {
+        form.resetFields();
+        form.setFieldsValue({ tanggal: dayjs(), tipe: 'expense' });
+      }
+      setActiveType(targetType);
+      await Promise.all([fetchCategories(targetType), fetchBudgetData()]);
+    };
+    initForm();
+  }, [open, isEdit, initialValues, form, fetchCategories, fetchBudgetData]);
 
   const handleTypeChange = (type) => {
     setActiveType(type);
@@ -130,10 +109,14 @@ const TransactionForm = ({ open, onCancel, onOk, initialValues, isEdit }) => {
     }
   };
 
-  // Live Calculations for Impact Box
+  // Live Calculations for Impact Box (avoid double-counting existing amount when editing)
+  const existingExpenseDelta = isEdit && initialValues?.tipe === 'expense' ? parseFloat(initialValues.nominal || 0) : 0;
+  const existingIncomeDelta = isEdit && initialValues?.tipe === 'income' ? parseFloat(initialValues.nominal || 0) : 0;
+  const baseExpense = Math.max(0, budgetData.expense - existingExpenseDelta);
   const currentRemainingBudget = Math.max(0, budgetData.budget - budgetData.expense);
-  const remainingAfterTransaction = budgetData.budget - budgetData.expense - formNominal;
-  const currentBalance = budgetData.income - budgetData.expense;
+  const remainingAfterTransaction = budgetData.budget - baseExpense - formNominal;
+  const currentBalance = budgetData.balance ?? 0;
+  const balanceAfterIncome = currentBalance - existingIncomeDelta + existingExpenseDelta + formNominal;
 
   return (
     <Modal
@@ -301,7 +284,7 @@ const TransactionForm = ({ open, onCancel, onOk, initialValues, isEdit }) => {
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
               <span>Setelah Pemasukan Ini:</span>
               <strong style={{ color: 'var(--retro-green)' }}>
-                {formatRupiah(currentBalance + formNominal)}
+                {formatRupiah(balanceAfterIncome)}
               </strong>
             </div>
           </div>
@@ -344,9 +327,9 @@ const TransactionForm = ({ open, onCancel, onOk, initialValues, isEdit }) => {
           >
             <InputNumber
               style={{ width: '100%' }}
-              min={0}
+              min={1}
               formatter={(value) => `Rp ${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
-              parser={(value) => value.replace(/Rp\s?|(\.)/g, '')}
+              parser={(value) => (value ? `${value}`.replace(/Rp\s?|(\.)/g, '') : '')}
               placeholder="Masukkan nominal"
             />
           </Form.Item>

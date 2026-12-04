@@ -20,6 +20,8 @@ class CategoryController extends Controller
             ->get()
             ->map(fn($c) => [
                 'id' => $c->id,
+                'user_id' => $c->user_id,
+                'is_default' => $c->user_id === null,
                 'nama_kategori' => $c->nama_kategori,
                 'icon' => $c->icon,
                 'color' => $c->color,
@@ -36,9 +38,10 @@ class CategoryController extends Controller
         $validated = $request->validate([
             'nama_kategori' => 'required|string|max:255',
             'icon' => 'nullable|string|max:255',
-            'color' => 'nullable|string|max:20',
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
         ]);
         $validated['user_id'] = $request->user()->id;
+        $validated['color'] = $validated['color'] ?? '#6366f1';
 
         $category = Category::create($validated);
 
@@ -67,8 +70,11 @@ class CategoryController extends Controller
         $validated = $request->validate([
             'nama_kategori' => 'required|string|max:255',
             'icon' => 'nullable|string|max:255',
-            'color' => 'nullable|string|max:20',
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
         ]);
+        if (array_key_exists('color', $validated) && $validated['color'] === null) {
+            unset($validated['color']);
+        }
 
         $category->update($validated);
         return response()->json($category);

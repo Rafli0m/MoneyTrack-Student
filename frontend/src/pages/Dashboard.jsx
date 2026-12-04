@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Row, Col, Card, Table, Tag, Spin, Typography, Progress } from 'antd';
+import { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { Row, Col, Table, Tag, Spin, Typography } from 'antd';
 import {
   ArrowUpOutlined,
   ArrowDownOutlined,
@@ -15,20 +16,9 @@ import dashboardService from '../services/dashboardService';
 import dayjs from 'dayjs';
 import { MascotSvg } from '../components/common/Illustrations';
 import { useAuth } from '../context/AuthContext';
+import { RETRO_COLORS, formatRupiah, formatShort, getCategoryIcon, stripEmojis } from '../utils/format';
 
-const { Title, Text } = Typography;
-
-const formatRupiah = (value) => {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency', currency: 'IDR', minimumFractionDigits: 0,
-  }).format(value ?? 0);
-};
-
-const formatShort = (value) => {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
-  if (value >= 1000) return `${(value / 1000).toFixed(0)}K`;
-  return value.toString();
-};
+const { Text } = Typography;
 
 const financialTips = [
   'Kurangi jajan kopi kekinian! Seduh kopi sendiri di kos hemat hingga Rp150.000/bulan.',
@@ -39,39 +29,15 @@ const financialTips = [
   'Setel target tabungan baru di menu Tabungan untuk memotivasimu menabung secara teratur.',
 ];
 
-const RETRO_COLORS = ['#4A90D9', '#FFD93D', '#E74C3C', '#27AE60', '#FF8C42', '#8B5CF6'];
-
-const getCategoryIcon = (name) => {
-  const cleanName = (name || '').toLowerCase().trim();
-  if (cleanName.includes('belanja') || cleanName.includes('shop')) return '/images/categories/shopping.png';
-  if (cleanName.includes('hiburan') || cleanName.includes('entertainment') || cleanName.includes('main') || cleanName.includes('game')) return '/images/categories/entertainment.png';
-  if (cleanName.includes('sehat') || cleanName.includes('kesehatan') || cleanName.includes('obat') || cleanName.includes('medical') || cleanName.includes('health')) return '/images/categories/health.png';
-  if (cleanName.includes('makan') || cleanName.includes('food') || cleanName.includes('minum')) return '/images/categories/food.png';
-  if (cleanName.includes('didik') || cleanName.includes('sekolah') || cleanName.includes('kuliah') || cleanName.includes('buku') || cleanName.includes('education')) return '/images/categories/education.png';
-  if (cleanName.includes('tagihan') || cleanName.includes('bill') || cleanName.includes('listrik') || cleanName.includes('air') || cleanName.includes('pulsa') || cleanName.includes('telepon') || cleanName.includes('internet')) return '/images/categories/bills.png';
-  if (cleanName.includes('trans') || cleanName.includes('jalan') || cleanName.includes('ojek') || cleanName.includes('bus') || cleanName.includes('mobil') || cleanName.includes('motor') || cleanName.includes('transport')) return '/images/categories/transport.png';
-  return '/images/categories/others.png';
-};
-
-const stripEmojis = (text) => {
-  if (!text) return '';
-  return text.replace(/[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDC00-\uDFFF]/g, '').trim();
-};
-
 const Dashboard = () => {
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [tip, setTip] = useState('');
+  const [tip] = useState(() => financialTips[Math.floor(Math.random() * financialTips.length)]);
   const [trendPeriod, setTrendPeriod] = useState('daily');
   const [chartLoading, setChartLoading] = useState(false);
 
-  useEffect(() => {
-    fetchDashboard('daily');
-    setTip(financialTips[Math.floor(Math.random() * financialTips.length)]);
-  }, []);
-
-  const fetchDashboard = async (period = 'daily') => {
+  const fetchDashboard = useCallback(async (period = 'daily') => {
     try {
       const result = await dashboardService.getData({ trend: period });
       setData(result);
@@ -80,7 +46,12 @@ const Dashboard = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const load = async () => { await fetchDashboard('daily'); };
+    load();
+  }, [fetchDashboard]);
 
   const handlePeriodChange = async (period) => {
     setTrendPeriod(period);
@@ -273,7 +244,7 @@ const Dashboard = () => {
                 </div>
                 <div>
                   <Text style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', fontFamily: 'var(--font)' }}>Anggaran Bulan Ini</Text>
-                  <Text strong style={{ fontSize: 15, color: 'var(--text-primary)', fontFamily: 'var(--font-pixel)', fontSize: 20 }}>
+                  <Text strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-pixel)', fontSize: 20 }}>
                     {formatRupiah(budget)}
                   </Text>
                 </div>
@@ -391,17 +362,17 @@ const Dashboard = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
                 <div className="stat-card__label">Sisa Anggaran</div>
-                <div className="stat-card__value" style={{ color: 'var(--retro-orange)' }}>
-                  {formatRupiah(remainingBudget)}
+                <div className="stat-card__value" style={{ color: budget > 0 ? 'var(--retro-orange)' : 'var(--text-muted)' }}>
+                  {budget > 0 ? formatRupiah(remainingBudget) : 'Belum diatur'}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8, fontSize: 12, fontFamily: 'var(--font)' }}>
                   <WalletOutlined style={{ color: 'var(--retro-orange)' }} />
                   <span style={{ color: 'var(--text-muted)' }}>Status: </span>
                   <span style={{
-                    color: remainingBudget >= 0 ? 'var(--retro-green)' : 'var(--retro-red)',
+                    color: budget <= 0 ? 'var(--text-muted)' : (remainingBudget >= 0 ? 'var(--retro-green)' : 'var(--retro-red)'),
                     fontWeight: 700,
                   }}>
-                    {remainingBudget >= 0 ? '✓ SURPLUS' : '✗ DEFISIT'}
+                    {budget <= 0 ? 'BELUM DIATUR' : (remainingBudget >= 0 ? '✓ SURPLUS' : '✗ DEFISIT')}
                   </span>
                 </div>
               </div>
@@ -588,9 +559,9 @@ const Dashboard = () => {
           <div className="card">
             <div className="card-header" style={{ marginBottom: 12 }}>
               <div className="card-title">Transaksi Terakhir</div>
-              <a href="/transactions" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <Link to="/transactions" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center' }}>
                 Lihat Semua <ArrowRightOutlined style={{ fontSize: 10, marginLeft: 4 }} />
-              </a>
+              </Link>
             </div>
 
             <Table
@@ -598,18 +569,10 @@ const Dashboard = () => {
               columns={recentColumns}
               rowKey="id"
               pagination={false}
+              scroll={{ x: 'max-content' }}
               size="middle"
+              locale={{ emptyText: 'BELUM ADA TRANSAKSI' }}
             />
-
-            {(!data?.recent_transactions || data.recent_transactions.length === 0) && (
-              <div style={{
-                textAlign: 'center', padding: '32px 0',
-                fontFamily: 'var(--font-pixel)', fontSize: 18,
-                color: 'var(--text-muted)',
-              }}>
-                BELUM ADA TRANSAKSI
-              </div>
-            )}
           </div>
         </Col>
       </Row>

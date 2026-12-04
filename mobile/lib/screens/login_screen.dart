@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../widgets/retro_widgets.dart';
@@ -137,10 +138,11 @@ class _LoginScreenState extends State<LoginScreen> {
       appBar: RetroAppBar(
         title: 'MONEYTRACK',
         actions: [
-          IconButton(
-            icon: const Icon(Icons.settings, color: RetroColors.white),
-            onPressed: _showBaseUrlConfig,
-          ),
+          if (kDebugMode)
+            IconButton(
+              icon: const Icon(Icons.settings, color: RetroColors.white),
+              onPressed: _showBaseUrlConfig,
+            ),
         ],
       ),
       body: RetroBackground(

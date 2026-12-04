@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
 import 'services/api_service.dart';
 import 'widgets/retro_widgets.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('id_ID', null);
+  Intl.defaultLocale = 'id_ID';
 
   // Initialize the ApiService (loads saved token and configured base url)
   final api = ApiService();
@@ -18,11 +24,23 @@ void main() async {
       // Verify token with backend
       await api.getUser();
       homeScreen = const MainShell();
-    } catch (_) {
-      // If token is invalid or request fails, clear it and force login
+    } on UnauthorizedException {
+      // Token explicitly rejected (401): force re-login
       await api.logout();
+      homeScreen = const LoginScreen();
+    } catch (_) {
+      // Offline or transient server error: preserve session rather than wiping token
+      homeScreen = const MainShell();
     }
   }
+
+  // Global 401 handler so expired sessions cleanly redirect to LoginScreen
+  api.onUnauthorized = () {
+    rootNavigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  };
 
   runApp(MoneyTrackApp(homeScreen: homeScreen));
 }
@@ -35,6 +53,7 @@ class MoneyTrackApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: rootNavigatorKey,
       title: 'MoneyTrack',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

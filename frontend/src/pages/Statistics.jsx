@@ -1,33 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Row, Col, Table, Tag, Spin, Progress, Space } from 'antd';
-import { TrendingUp, TrendingDown, BarChart3, PieChart as PieIcon, Activity, Award } from 'lucide-react';
+import { useEffect, useState, useCallback } from 'react';
+import { Row, Col, Table, Spin, Space } from 'antd';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
-  PieChart, Pie, Cell, LineChart, Line, AreaChart, Area,
+  PieChart, Pie, Cell,
 } from 'recharts';
 import dashboardService from '../services/dashboardService';
-
-const RETRO_COLORS = ['#4A90D9', '#FFD93D', '#E74C3C', '#27AE60', '#FF8C42', '#8B5CF6'];
-
-const getCategoryIcon = (name) => {
-  const cleanName = (name || '').toLowerCase().trim();
-  if (cleanName.includes('belanja') || cleanName.includes('shop')) return '/images/categories/shopping.png';
-  if (cleanName.includes('hiburan') || cleanName.includes('entertainment') || cleanName.includes('main') || cleanName.includes('game')) return '/images/categories/entertainment.png';
-  if (cleanName.includes('sehat') || cleanName.includes('kesehatan') || cleanName.includes('obat') || cleanName.includes('medical') || cleanName.includes('health')) return '/images/categories/health.png';
-  if (cleanName.includes('makan') || cleanName.includes('food') || cleanName.includes('minum')) return '/images/categories/food.png';
-  if (cleanName.includes('didik') || cleanName.includes('sekolah') || cleanName.includes('kuliah') || cleanName.includes('buku') || cleanName.includes('education')) return '/images/categories/education.png';
-  if (cleanName.includes('tagihan') || cleanName.includes('bill') || cleanName.includes('listrik') || cleanName.includes('air') || cleanName.includes('pulsa') || cleanName.includes('telepon') || cleanName.includes('internet')) return '/images/categories/bills.png';
-  if (cleanName.includes('trans') || cleanName.includes('jalan') || cleanName.includes('ojek') || cleanName.includes('bus') || cleanName.includes('mobil') || cleanName.includes('motor') || cleanName.includes('transport')) return '/images/categories/transport.png';
-  return '/images/categories/others.png';
-};
-
-const stripEmojis = (text) => {
-  if (!text) return '';
-  return text.replace(/[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDC00-\uDFFF]/g, '').trim();
-};
-
-const formatRupiah = (value) =>
-  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(value ?? 0);
+import { RETRO_COLORS, formatRupiah, formatShort, getCategoryIcon, stripEmojis } from '../utils/format';
 
 const Statistics = () => {
   const [data, setData]       = useState(null);
@@ -35,9 +13,7 @@ const Statistics = () => {
   const [trendPeriod, setTrendPeriod] = useState('daily');
   const [chartLoading, setChartLoading] = useState(false);
 
-  useEffect(() => { fetchStatistics('daily'); }, []);
-
-  const fetchStatistics = async (period = 'daily') => {
+  const fetchStatistics = useCallback(async (period = 'daily') => {
     try {
       const result = await dashboardService.getData({ trend: period });
       setData(result);
@@ -46,7 +22,12 @@ const Statistics = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const load = async () => { await fetchStatistics('daily'); };
+    load();
+  }, [fetchStatistics]);
 
   const handlePeriodChange = async (period) => {
     setTrendPeriod(period);
@@ -259,7 +240,7 @@ const Statistics = () => {
                 <BarChart data={data?.spending_trend || []} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.08)" />
                   <XAxis dataKey="date" tickLine={{ stroke: '#1a1a2e' }} axisLine={{ stroke: '#1a1a2e', strokeWidth: 2 }} style={{ fontSize: 11, fontFamily: 'var(--font)' }} />
-                  <YAxis tickLine={{ stroke: '#1a1a2e' }} axisLine={{ stroke: '#1a1a2e', strokeWidth: 2 }} style={{ fontSize: 11, fontFamily: 'var(--font)' }} />
+                  <YAxis tickFormatter={formatShort} tickLine={{ stroke: '#1a1a2e' }} axisLine={{ stroke: '#1a1a2e', strokeWidth: 2 }} style={{ fontSize: 11, fontFamily: 'var(--font)' }} />
                   <Tooltip formatter={(val) => formatRupiah(val)} contentStyle={retroTooltipStyle} />
                   <Legend iconType="square" wrapperStyle={{ fontFamily: 'var(--font)', fontSize: 11 }} />
                   <Bar dataKey="income" name="Pemasukan" fill="var(--retro-green)" stroke="var(--retro-black)" strokeWidth={2} />
@@ -295,7 +276,7 @@ const Statistics = () => {
       {/* Category Table */}
       <div className="card anim-fade-up">
         <div className="card-header"><span className="card-title">Rincian per Kategori</span></div>
-        <Table dataSource={categories} columns={categoryColumns} rowKey="category" pagination={false} size="middle" locale={{ emptyText: 'Belum ada data' }} />
+        <Table dataSource={categories} columns={categoryColumns} rowKey="category" pagination={false} scroll={{ x: 'max-content' }} size="middle" locale={{ emptyText: 'Belum ada data' }} />
       </div>
     </div>
   );

@@ -245,8 +245,6 @@ const Register = () => {
                 textTransform: 'uppercase', letterSpacing: '0.5px'
               }}>
                 <span style={{ cursor: 'pointer', textDecoration: 'underline' }} onClick={() => navigate('/login')}>Masuk</span>
-                <span style={{ cursor: 'pointer', textDecoration: 'underline' }}>Keamanan</span>
-                <span style={{ cursor: 'pointer', textDecoration: 'underline' }}>Bantuan</span>
               </div>
             </div>
 

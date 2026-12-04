@@ -350,8 +350,8 @@ const Login = () => {
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ border: '2px dashed var(--retro-black)', padding: 10 }}>
-                  <strong style={{ display: 'block', fontSize: 12, color: 'var(--text-primary)', marginBottom: 2 }}>Q: Bagaimana cara mencoba aplikasi ini dengan cepat?</strong>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>A: Gunakan akun demo di form masuk: email <strong>admin@moneytrack.com</strong> dan sandi <strong>password</strong>.</span>
+                  <strong style={{ display: 'block', fontSize: 12, color: 'var(--text-primary)', marginBottom: 2 }}>Q: Bagaimana cara mulai menggunakan aplikasi ini?</strong>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>A: Klik tombol <strong>DAFTAR</strong> untuk membuat akun baru secara gratis, lalu atur anggaran bulananmu di halaman Profil.</span>
                 </div>
                 <div style={{ border: '2px dashed var(--retro-black)', padding: 10 }}>
                   <strong style={{ display: 'block', fontSize: 12, color: 'var(--text-primary)', marginBottom: 2 }}>Q: Bagaimana cara mengirimkan laporan ke orang tua?</strong>

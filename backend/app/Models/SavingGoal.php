@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SavingGoal extends Model
 {
@@ -19,6 +20,11 @@ class SavingGoal extends Model
     protected $casts = [
         'target_nominal' => 'decimal:2',
         'terkumpul_nominal' => 'decimal:2',
-        'target_tanggal' => 'date',
+        'target_tanggal' => 'date:Y-m-d',
     ];
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
 }

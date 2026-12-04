@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -15,7 +14,7 @@ class AuthController extends Controller
     {
         $request->validate([
             'email' => 'required|email',
-            'password' => 'required',
+            'password' => 'required|string|max:72',
         ]);
 
         $user = User::where('email', $request->email)->first();
@@ -26,10 +25,7 @@ class AuthController extends Controller
             ]);
         }
 
-        // Revoke old tokens
-        $user->tokens()->delete();
-
-        // Create new token
+        // Create new token (preserve other active device sessions such as web + mobile)
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([
@@ -44,7 +40,7 @@ class AuthController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
-            'password' => 'required|string|min:6|confirmed',
+            'password' => 'required|string|min:6|max:72|confirmed',
         ]);
 
         $user = User::create([

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/app_data_bus.dart';
 import '../widgets/retro_widgets.dart';
 
 class TransactionsPage extends StatefulWidget {
@@ -37,15 +38,27 @@ class _TransactionsPageState extends State<TransactionsPage> {
   void initState() {
     super.initState();
     _searchController.addListener(_onSearchChanged);
+    AppDataBus().categoriesVersion.addListener(_onCategoriesExternalChange);
+    AppDataBus().transactionsVersion.addListener(_onTransactionsExternalChange);
     _loadInitialData();
   }
 
   @override
   void dispose() {
+    AppDataBus().categoriesVersion.removeListener(_onCategoriesExternalChange);
+    AppDataBus().transactionsVersion.removeListener(_onTransactionsExternalChange);
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     _debounce?.cancel();
     super.dispose();
+  }
+
+  void _onCategoriesExternalChange() {
+    if (mounted) _loadInitialData();
+  }
+
+  void _onTransactionsExternalChange() {
+    if (mounted) _fetchTransactions(reset: true);
   }
 
   void _onSearchChanged() {
@@ -364,9 +377,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         );
                         _showSnackbar('Transaksi baru ditambahkan!');
                       }
+                      AppDataBus().notifyTransactionsChanged();
                       if (context.mounted) {
                         Navigator.of(context).pop();
-                        _fetchTransactions(reset: true);
                       }
                     } catch (e) {
                       _showSnackbar(e.toString().replaceAll('Exception: ', ''), isError: true);
@@ -412,9 +425,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 try {
                   await _apiService.deleteTransaction(transaction['id']);
                   _showSnackbar('Transaksi berhasil dihapus.');
+                  AppDataBus().notifyTransactionsChanged();
                   if (context.mounted) {
                     Navigator.of(context).pop();
-                    _fetchTransactions(reset: true);
                   }
                 } catch (e) {
                   _showSnackbar(e.toString().replaceAll('Exception: ', ''), isError: true);

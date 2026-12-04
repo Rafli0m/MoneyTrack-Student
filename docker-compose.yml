@@ -1,0 +1,123 @@
+# Production Stack: Hardened Unprivileged Nginx + Non-Root Laravel PHP-FPM + Isolated MySQL 8.4
+# Prerequisite: cp .env.docker.example .env  (set strong APP_KEY, DB_PASSWORD, DB_ROOT_PASSWORD)
+# Usage: docker compose up -d --build
+
+services:
+  db:
+    image: mysql:8.4
+    container_name: moneytrack-db
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    pids_limit: 256
+    mem_limit: 1g
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-moneytrack}
+      MYSQL_USER: ${DB_USERNAME:-moneytrack}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+      TZ: Asia/Jakarta
+    volumes:
+      - mysql_prod_data:/var/lib/mysql
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+
+  backend:
+    image: moneytrack-backend:prod
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: prod
+    container_name: moneytrack-backend
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 512m
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_NAME: ${APP_NAME:-MoneyTrack Student}
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_LOCALE: id
+      APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      SANCTUM_TOKEN_EXPIRATION: ${SANCTUM_TOKEN_EXPIRATION:-43200}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,172.16.0.0/12,10.0.0.0/8}
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: ${LOG_LEVEL:-warning}
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE:-moneytrack}
+      DB_USERNAME: ${DB_USERNAME:-moneytrack}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+      FILESYSTEM_DISK: local
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      AUTO_SEED: ${AUTO_SEED:-true}
+    volumes:
+      - backend_prod_storage:/var/www/html/storage/app/public
+    networks:
+      - frontend_net
+      - backend_net
+
+  frontend:
+    image: moneytrack-frontend:prod
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: prod
+    container_name: moneytrack-frontend
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 128m
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PROD_PORT:-3000}:8080"
+      - "${BACKEND_PORT:-8000}:8080"
+    volumes:
+      - backend_prod_storage:/var/www/storage:ro
+    networks:
+      - frontend_net
+
+networks:
+  frontend_net:
+    driver: bridge
+  backend_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  mysql_prod_data:
+  backend_prod_storage:

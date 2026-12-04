@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
+import '../services/app_data_bus.dart';
 import '../widgets/retro_widgets.dart';
 import 'savings_history_page.dart';
 
@@ -28,98 +28,38 @@ class _SavingsPageState extends State<SavingsPage> {
   @override
   void initState() {
     super.initState();
-    _initStreak();
+    _syncStreakFromServer();
     _fetchGoals();
   }
 
-  Future<void> _initStreak() async {
+  Future<void> _syncStreakFromServer() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final lastDateStr = prefs.getString('moneytrack_last_saving_date');
-      final currentStreak = prefs.getInt('moneytrack_saving_streak') ?? 0;
-
-      if (lastDateStr != null) {
-        final lastDate = DateTime.parse(lastDateStr);
-        final today = DateTime.now();
-        final todayDateOnly = DateTime(today.year, today.month, today.day);
-        final lastDateOnly = DateTime(
-          lastDate.year,
-          lastDate.month,
-          lastDate.day,
-        );
-        final diff = todayDateOnly.difference(lastDateOnly).inDays;
-
-        if (diff > 1) {
-          // Streak broken (more than 1 day missed)
-          setState(() {
-            _streak = 0;
-          });
-          await prefs.setInt('moneytrack_saving_streak', 0);
-        } else {
-          setState(() {
-            _streak = currentStreak;
-          });
-        }
-      } else {
-        setState(() {
-          _streak = 0;
-        });
-      }
-    } catch (_) {
-      // SharedPreferences error fallback
-    }
-  }
-
-  Future<void> _updateSavingStreak() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final lastDateStr = prefs.getString('moneytrack_last_saving_date');
-      int newStreak = 1;
-
-      if (lastDateStr != null) {
-        final lastDate = DateTime.parse(lastDateStr);
-        final today = DateTime.now();
-        final todayDateOnly = DateTime(today.year, today.month, today.day);
-        final lastDateOnly = DateTime(
-          lastDate.year,
-          lastDate.month,
-          lastDate.day,
-        );
-        final diff = todayDateOnly.difference(lastDateOnly).inDays;
-        final currentStreak = prefs.getInt('moneytrack_saving_streak') ?? 0;
-
-        if (diff == 0) {
-          newStreak = currentStreak > 0 ? currentStreak : 1;
-        } else if (diff == 1) {
-          newStreak = currentStreak + 1;
-        } else {
-          newStreak = 1;
-        }
-      }
-
-      await prefs.setString('moneytrack_last_saving_date', todayStr);
-      await prefs.setInt('moneytrack_saving_streak', newStreak);
+      final user = await _apiService.getUser();
+      if (!mounted) return;
       setState(() {
-        _streak = newStreak;
+        _streak = parseInt(user['saving_streak']);
       });
     } catch (_) {
-      // SharedPreferences error fallback
+      // Fallback gracefully if offline
     }
   }
 
   Future<void> _fetchGoals() async {
-    setState(() {
-      _isLoading = true;
-    });
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
 
     try {
       final goals = await _apiService.getSavingGoals();
+      if (!mounted) return;
       setState(() {
         _goals = goals;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       _showSnackbar(e.toString().replaceAll('Exception: ', ''), isError: true);
       setState(() {
         _isLoading = false;
@@ -144,7 +84,7 @@ class _SavingsPageState extends State<SavingsPage> {
         'Hari ini aku menabung lagi di MoneyTrack! Streak menabungku sekarang 🔥 $_streak Hari berturut-turut! Yuk, mulai kelola keuanganmu secara mandiri! 💰✨';
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return RetroDialog(
           title: '🔥 SHARE_STREAK.EXE',
           content: Column(
@@ -240,7 +180,7 @@ class _SavingsPageState extends State<SavingsPage> {
             RetroButton(
               width: 80,
               backgroundColor: RetroColors.grayLight,
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
                 'TUTUP',
                 style: RetroTextStyles.mono(
@@ -353,11 +293,22 @@ class _SavingsPageState extends State<SavingsPage> {
                       const SizedBox(height: 6),
                       GestureDetector(
                         onTap: () async {
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
+                          final normalizedSelected = DateTime(
+                            selectedDate.year,
+                            selectedDate.month,
+                            selectedDate.day,
+                          );
+                          final effectiveFirstDate =
+                              normalizedSelected.isBefore(today)
+                                  ? normalizedSelected
+                                  : today;
                           final picked = await showDatePicker(
                             context: context,
-                            initialDate: selectedDate,
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(
+                            initialDate: normalizedSelected,
+                            firstDate: effectiveFirstDate,
+                            lastDate: today.add(
                               const Duration(days: 365 * 5),
                             ),
                           );
@@ -430,9 +381,12 @@ class _SavingsPageState extends State<SavingsPage> {
                       final target = double.parse(
                         targetController.text.replaceAll('.', '').trim(),
                       );
-                      final current = double.parse(
-                        currentController.text.replaceAll('.', '').trim(),
-                      );
+                      final rawCurrent = currentController.text
+                          .replaceAll('.', '')
+                          .trim();
+                      final current = rawCurrent.isEmpty
+                          ? 0.0
+                          : double.parse(rawCurrent);
                       final notes = notesController.text.trim();
                       final dateStr = DateFormat(
                         'yyyy-MM-dd',
@@ -443,21 +397,18 @@ class _SavingsPageState extends State<SavingsPage> {
                           goal['id'],
                           namaGoal: name,
                           targetNominal: target,
-                          terkumpulNominal: parseDouble(
-                            goal['terkumpul_nominal'],
-                          ),
                           targetTanggal: dateStr,
                           keterangan: notes,
                         );
-                        setState(() {
-                          final idx = _goals.indexWhere(
-                            (g) => g['id'] == goal['id'],
-                          );
-                          if (idx != -1) {
-                            _goals[idx] = response;
-                          }
-                        });
                         if (mounted) {
+                          setState(() {
+                            final idx = _goals.indexWhere(
+                              (g) => g['id'] == goal['id'],
+                            );
+                            if (idx != -1) {
+                              _goals[idx] = response;
+                            }
+                          });
                           _showSnackbar('Target tabungan berhasil diperbarui!');
                         }
                       } else {
@@ -468,16 +419,17 @@ class _SavingsPageState extends State<SavingsPage> {
                           targetTanggal: dateStr,
                           keterangan: notes,
                         );
-                        setState(() {
-                          _goals.add(response);
-                        });
                         if (mounted) {
+                          setState(() {
+                            _goals.add(response);
+                          });
                           _showSnackbar(
                             'Target tabungan baru berhasil dibuat!',
                           );
                         }
                         if (current > 0) {
-                          _updateSavingStreak();
+                          _syncStreakFromServer();
+                          AppDataBus().notifyTransactionsChanged();
                         }
                       }
 
@@ -516,7 +468,7 @@ class _SavingsPageState extends State<SavingsPage> {
 
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return RetroDialog(
           title: isAdd ? 'Celengan Masuk' : 'Tarik Celengan',
           content: Form(
@@ -556,7 +508,7 @@ class _SavingsPageState extends State<SavingsPage> {
             RetroButton(
               width: 90,
               backgroundColor: RetroColors.grayLight,
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
                 'BATAL',
                 style: RetroTextStyles.mono(
@@ -581,28 +533,31 @@ class _SavingsPageState extends State<SavingsPage> {
                       goal['id'],
                       nom,
                     );
-                    _updateSavingStreak();
+                    _syncStreakFromServer();
+                    AppDataBus().notifyTransactionsChanged();
 
-                    setState(() {
-                      final idx = _goals.indexWhere(
-                        (g) => g['id'] == goal['id'],
-                      );
-                      if (idx != -1) {
-                        _goals[idx] = response;
-                      }
-                    });
+                    if (mounted) {
+                      setState(() {
+                        final idx = _goals.indexWhere(
+                          (g) => g['id'] == goal['id'],
+                        );
+                        if (idx != -1) {
+                          _goals[idx] = response;
+                        }
+                      });
+                    }
 
-                    if (context.mounted) {
-                      Navigator.of(context).pop();
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
                     }
 
                     final double target = parseDouble(goal['target_nominal']);
                     if (response['status'] == 'achieved' &&
                         goal['status'] != 'achieved') {
-                      if (context.mounted) {
+                      if (mounted) {
                         showDialog(
                           context: context,
-                          builder: (context) {
+                          builder: (trophyContext) {
                             return RetroDialog(
                               title: 'TARGET TERCAPAI!',
                               content: Column(
@@ -632,7 +587,8 @@ class _SavingsPageState extends State<SavingsPage> {
                                 RetroButton(
                                   width: 90,
                                   backgroundColor: RetroColors.yellow,
-                                  onPressed: () => Navigator.of(context).pop(),
+                                  onPressed: () =>
+                                      Navigator.of(trophyContext).pop(),
                                   child: Text(
                                     'YEAY!',
                                     style: RetroTextStyles.mono(
@@ -658,17 +614,20 @@ class _SavingsPageState extends State<SavingsPage> {
                       goal['id'],
                       nom,
                     );
-                    setState(() {
-                      final idx = _goals.indexWhere(
-                        (g) => g['id'] == goal['id'],
-                      );
-                      if (idx != -1) {
-                        _goals[idx] = response;
-                      }
-                    });
+                    AppDataBus().notifyTransactionsChanged();
+                    if (mounted) {
+                      setState(() {
+                        final idx = _goals.indexWhere(
+                          (g) => g['id'] == goal['id'],
+                        );
+                        if (idx != -1) {
+                          _goals[idx] = response;
+                        }
+                      });
+                    }
 
-                    if (context.mounted) {
-                      Navigator.of(context).pop();
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
                     }
                     if (mounted) {
                       _showSnackbar(
@@ -704,7 +663,7 @@ class _SavingsPageState extends State<SavingsPage> {
   void _confirmDelete(dynamic goal) {
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return RetroDialog(
           title: 'Hapus Target',
           content: Text(
@@ -715,7 +674,7 @@ class _SavingsPageState extends State<SavingsPage> {
             RetroButton(
               width: 90,
               backgroundColor: RetroColors.grayLight,
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
                 'BATAL',
                 style: RetroTextStyles.mono(
@@ -730,16 +689,16 @@ class _SavingsPageState extends State<SavingsPage> {
               onPressed: () async {
                 try {
                   await _apiService.deleteSavingGoal(goal['id']);
-                  setState(() {
-                    _goals.removeWhere((g) => g['id'] == goal['id']);
-                  });
                   if (mounted) {
+                    setState(() {
+                      _goals.removeWhere((g) => g['id'] == goal['id']);
+                    });
                     _showSnackbar('Target tabungan berhasil dihapus.');
                   }
-                  if (context.mounted) {
-                    Navigator.of(context).pop();
-                    _fetchGoals();
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
                   }
+                  _fetchGoals();
                 } catch (e) {
                   if (mounted) {
                     _showSnackbar(

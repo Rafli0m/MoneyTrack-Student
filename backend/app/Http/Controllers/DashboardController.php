@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Transaction;
 use App\Models\Setting;
+use App\Models\Transaction;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Collection;
 
 class DashboardController extends Controller
 {
@@ -15,104 +15,149 @@ class DashboardController extends Controller
     {
         $userId = $request->user()->id;
         $trendType = $request->query('trend', 'daily');
+        $now = Carbon::now();
 
         // Calculate date range based on trend
         if ($trendType === 'weekly') {
-            $startDate = Carbon::now()->subWeeks(3)->startOfWeek()->format('Y-m-d 00:00:00');
-            $endDate = Carbon::now()->endOfWeek()->format('Y-m-d 23:59:59');
+            $startDate = $now->copy()->subWeeks(3)->startOfWeek()->format('Y-m-d');
+            $endDate = $now->copy()->endOfWeek()->format('Y-m-d');
         } elseif ($trendType === 'monthly') {
-            $startDate = Carbon::now()->subMonths(5)->startOfMonth()->format('Y-m-d 00:00:00');
-            $endDate = Carbon::now()->endOfMonth()->format('Y-m-d 23:59:59');
+            $startDate = $now->copy()->startOfMonth()->subMonths(5)->format('Y-m-d');
+            $endDate = $now->copy()->endOfMonth()->format('Y-m-d');
         } else { // daily
-            $startDate = Carbon::now()->subDays(6)->format('Y-m-d 00:00:00');
-            $endDate = Carbon::now()->format('Y-m-d 23:59:59');
+            $startDate = $now->copy()->subDays(6)->format('Y-m-d');
+            $endDate = $now->copy()->format('Y-m-d');
         }
 
-        // Total income and expense for the trend period
-        $totalIncome = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'income'])
-            ->whereBetween('tanggal', [$startDate, $endDate])
-            ->sum('nominal');
-        $totalExpense = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'expense'])
-            ->whereBetween('tanggal', [$startDate, $endDate])
-            ->sum('nominal');
-        $balance = $totalIncome - $totalExpense;
-        $transactionCount = Transaction::query()->where(['user_id' => $userId])
-            ->whereBetween('tanggal', [$startDate, $endDate])
-            ->count();
+        // Current & previous month ranges (anchored to startOfMonth to prevent 29-31st overflow)
+        $currentMonthRef = $now->copy()->startOfMonth();
+        $lastMonthRef = $currentMonthRef->copy()->subMonth();
+        $currentMonthStart = $currentMonthRef->format('Y-m-d');
+        $currentMonthEnd = $currentMonthRef->copy()->endOfMonth()->format('Y-m-d');
+        $lastMonthStart = $lastMonthRef->format('Y-m-d');
+        $lastMonthEnd = $lastMonthRef->copy()->endOfMonth()->format('Y-m-d');
 
-        // Last 7 days spending trend or weekly or monthly
+        // Single query covering both the requested trend window AND current/last month
+        $overallStart = min($startDate, $lastMonthStart);
+        $overallEnd = max($endDate, $currentMonthEnd);
+
+        $dailyStats = Transaction::query()
+            ->where('user_id', $userId)
+            ->whereDate('tanggal', '>=', $overallStart)
+            ->whereDate('tanggal', '<=', $overallEnd)
+            ->selectRaw('DATE(tanggal) as tx_date, tipe, SUM(nominal) as total, COUNT(*) as cnt')
+            ->groupByRaw('DATE(tanggal), tipe')
+            ->get();
+
+        // Helper to aggregate dailyStats in memory for any [from, to] Y-m-d range
+        $sumRange = static function (Collection $rows, string $from, string $to): array {
+            $income = 0.0;
+            $expense = 0.0;
+            $count = 0;
+
+            foreach ($rows as $row) {
+                if ($row->tx_date >= $from && $row->tx_date <= $to) {
+                    $count += (int) $row->cnt;
+                    if ($row->tipe === 'income') {
+                        $income += (float) $row->total;
+                    } elseif ($row->tipe === 'expense') {
+                        $expense += (float) $row->total;
+                    }
+                }
+            }
+
+            return ['income' => $income, 'expense' => $expense, 'count' => $count];
+        };
+
+        // Period summary totals
+        $periodTotals = $sumRange($dailyStats, $startDate, $endDate);
+        $totalIncome = $periodTotals['income'];
+        $totalExpense = $periodTotals['expense'];
+        $balance = $totalIncome - $totalExpense;
+        $transactionCount = $periodTotals['count'];
+
+        // Build trend buckets in memory (0 extra SQL queries)
         $trend = [];
         if ($trendType === 'weekly') {
             for ($i = 3; $i >= 0; $i--) {
-                $startOfWeek = Carbon::now()->subWeeks($i)->startOfWeek()->format('Y-m-d');
-                $endOfWeek = Carbon::now()->subWeeks($i)->endOfWeek()->format('Y-m-d');
-                $weekExpense = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'expense'])
-                    ->whereBetween('tanggal', [$startOfWeek, $endOfWeek])
-                    ->sum('nominal');
-                $weekIncome = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'income'])
-                    ->whereBetween('tanggal', [$startOfWeek, $endOfWeek])
-                    ->sum('nominal');
+                $weekRef = $now->copy()->subWeeks($i);
+                $bucket = $sumRange(
+                    $dailyStats,
+                    $weekRef->copy()->startOfWeek()->format('Y-m-d'),
+                    $weekRef->copy()->endOfWeek()->format('Y-m-d')
+                );
                 $trend[] = [
                     'date' => 'Minggu ' . (4 - $i),
-                    'expense' => (float) $weekExpense,
-                    'income' => (float) $weekIncome,
+                    'expense' => $bucket['expense'],
+                    'income' => $bucket['income'],
                 ];
             }
         } elseif ($trendType === 'monthly') {
             for ($i = 5; $i >= 0; $i--) {
-                $monthStart = Carbon::now()->subMonths($i)->startOfMonth()->format('Y-m-d');
-                $monthEnd = Carbon::now()->subMonths($i)->endOfMonth()->format('Y-m-d');
-                $monthExpense = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'expense'])
-                    ->whereBetween('tanggal', [$monthStart, $monthEnd])
-                    ->sum('nominal');
-                $monthIncome = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'income'])
-                    ->whereBetween('tanggal', [$monthStart, $monthEnd])
-                    ->sum('nominal');
+                $monthRef = $now->copy()->startOfMonth()->subMonths($i);
+                $bucket = $sumRange(
+                    $dailyStats,
+                    $monthRef->format('Y-m-d'),
+                    $monthRef->copy()->endOfMonth()->format('Y-m-d')
+                );
                 $trend[] = [
-                    'date' => Carbon::now()->subMonths($i)->translatedFormat('F'),
-                    'expense' => (float) $monthExpense,
-                    'income' => (float) $monthIncome,
+                    'date' => $monthRef->translatedFormat('F'),
+                    'expense' => $bucket['expense'],
+                    'income' => $bucket['income'],
                 ];
             }
         } else {
             for ($i = 6; $i >= 0; $i--) {
-                $date = Carbon::now()->subDays($i)->format('Y-m-d');
-                $dayExpense = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'expense'])
-                    ->whereDate('tanggal', $date)
-                    ->sum('nominal');
-                $dayIncome = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'income'])
-                    ->whereDate('tanggal', $date)
-                    ->sum('nominal');
+                $dateRef = $now->copy()->subDays($i);
+                $date = $dateRef->format('Y-m-d');
+                $bucket = $sumRange($dailyStats, $date, $date);
                 $trend[] = [
-                    'date' => Carbon::parse($date)->translatedFormat('D'),
-                    'expense' => (float) $dayExpense,
-                    'income' => (float) $dayIncome,
+                    'date' => $dateRef->translatedFormat('D'),
+                    'expense' => $bucket['expense'],
+                    'income' => $bucket['income'],
                 ];
             }
         }
 
-        // Category breakdown (expense) for the trend period
-        $categoryBreakdown = Transaction::query()->where(['transactions.user_id' => $userId, 'tipe' => 'expense'])
-            ->whereBetween('transactions.tanggal', [$startDate, $endDate])
-            ->selectRaw('categories.nama_kategori as category, categories.color, SUM(transactions.nominal) as total')
-            ->join('categories', DB::raw('transactions.category_id'), '=', DB::raw('categories.id'))
-            ->groupBy('categories.id', 'categories.nama_kategori', 'categories.color')
-            ->orderBy(DB::raw('total'), 'desc')
-            ->get()
-            ->map(fn($row) => [
-                'category' => $row->category,
-                'color' => $row->color,
-                'total' => (float) $row->total,
-            ]);
+        // Current & last month stats (computed in memory from dailyStats)
+        $currentMonthTotals = $sumRange($dailyStats, $currentMonthStart, $currentMonthEnd);
+        $lastMonthTotals = $sumRange($dailyStats, $lastMonthStart, $lastMonthEnd);
+
+        $currentMonthIncome = $currentMonthTotals['income'];
+        $currentMonthExpense = $currentMonthTotals['expense'];
+        $currentMonthBalance = $currentMonthIncome - $currentMonthExpense;
+        $currentMonthTransactionCount = $currentMonthTotals['count'];
+        $lastMonthIncome = $lastMonthTotals['income'];
+        $lastMonthExpense = $lastMonthTotals['expense'];
+
+        $incomeTrend = $lastMonthIncome == 0
+            ? ($currentMonthIncome > 0 ? 100.0 : 0.0)
+            : (($currentMonthIncome - $lastMonthIncome) / $lastMonthIncome) * 100;
+
+        $expenseTrend = $lastMonthExpense == 0
+            ? ($currentMonthExpense > 0 ? 100.0 : 0.0)
+            : (($currentMonthExpense - $lastMonthExpense) / $lastMonthExpense) * 100;
+
+        $incomeTrend = round($incomeTrend, 1);
+        $expenseTrend = round($expenseTrend, 1);
+
+        // Category breakdown (expense) for trend period
+        $categoryBreakdown = $this->getExpenseCategoryBreakdown($userId, $startDate, $endDate);
+
+        // Current-month category breakdown (reuse if ranges match)
+        $currentMonthCategoryBreakdown = ($startDate === $currentMonthStart && $endDate === $currentMonthEnd)
+            ? $categoryBreakdown
+            : $this->getExpenseCategoryBreakdown($userId, $currentMonthStart, $currentMonthEnd);
 
         // Recent 5 transactions
-        $recentTransactions = Transaction::query()->where(['user_id' => $userId])
+        $recentTransactions = Transaction::query()
+            ->where('user_id', $userId)
             ->with('category')
-            ->orderBy(DB::raw('tanggal'), 'desc')
-            ->orderBy(DB::raw('created_at'), 'desc')
+            ->orderByDesc('tanggal')
+            ->orderByDesc('created_at')
             ->take(5)
             ->get()
-            ->map(fn($t) => [
+            ->map(fn ($t) => [
                 'id' => $t->id,
                 'tanggal' => $t->tanggal->format('Y-m-d'),
                 'nominal' => (float) $t->nominal,
@@ -127,66 +172,17 @@ class DashboardController extends Controller
             ]);
 
         // Fetch monthly budget
-        $setting = Setting::query()->where(['user_id' => $userId])->first();
-        $monthlyBudget = $setting ? (float) $setting->monthly_budget : 0;
+        $setting = Setting::query()->where('user_id', $userId)->first();
+        $monthlyBudget = $setting ? (float) $setting->monthly_budget : 0.0;
 
-        // Calculate trends vs last month
-        $currentMonthStart = Carbon::now()->startOfMonth()->format('Y-m-d 00:00:00');
-        $currentMonthEnd = Carbon::now()->endOfMonth()->format('Y-m-d 23:59:59');
-        $lastMonthStart = Carbon::now()->subMonth()->startOfMonth()->format('Y-m-d 00:00:00');
-        $lastMonthEnd = Carbon::now()->subMonth()->endOfMonth()->format('Y-m-d 23:59:59');
+        // Single query for all-time income & expense totals
+        $allTimeRows = Transaction::query()
+            ->where('user_id', $userId)
+            ->selectRaw('tipe, SUM(nominal) as total')
+            ->groupBy('tipe')
+            ->pluck('total', 'tipe');
 
-        $currentMonthIncome = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'income'])
-            ->whereBetween('tanggal', [$currentMonthStart, $currentMonthEnd])
-            ->sum('nominal');
-
-        $lastMonthIncome = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'income'])
-            ->whereBetween('tanggal', [$lastMonthStart, $lastMonthEnd])
-            ->sum('nominal');
-
-        $currentMonthExpense = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'expense'])
-            ->whereBetween('tanggal', [$currentMonthStart, $currentMonthEnd])
-            ->sum('nominal');
-
-        $lastMonthExpense = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'expense'])
-            ->whereBetween('tanggal', [$lastMonthStart, $lastMonthEnd])
-            ->sum('nominal');
-
-        if ($lastMonthIncome == 0) {
-            $incomeTrend = $currentMonthIncome > 0 ? 100.0 : 0.0;
-        } else {
-            $incomeTrend = (($currentMonthIncome - $lastMonthIncome) / $lastMonthIncome) * 100;
-        }
-
-        if ($lastMonthExpense == 0) {
-            $expenseTrend = $currentMonthExpense > 0 ? 100.0 : 0.0;
-        } else {
-            $expenseTrend = (($currentMonthExpense - $lastMonthExpense) / $lastMonthExpense) * 100;
-        }
-
-        $incomeTrend = round($incomeTrend, 1);
-        $expenseTrend = round($expenseTrend, 1);
-
-        $currentMonthBalance = $currentMonthIncome - $currentMonthExpense;
-        $currentMonthTransactionCount = Transaction::query()->where(['user_id' => $userId])
-            ->whereBetween('tanggal', [$currentMonthStart, $currentMonthEnd])
-            ->count();
-        $currentMonthCategoryBreakdown = Transaction::query()->where(['transactions.user_id' => $userId, 'tipe' => 'expense'])
-            ->whereBetween('transactions.tanggal', [$currentMonthStart, $currentMonthEnd])
-            ->selectRaw('categories.nama_kategori as category, categories.color, SUM(transactions.nominal) as total')
-            ->join('categories', DB::raw('transactions.category_id'), '=', DB::raw('categories.id'))
-            ->groupBy('categories.id', 'categories.nama_kategori', 'categories.color')
-            ->orderBy(DB::raw('total'), 'desc')
-            ->get()
-            ->map(fn($row) => [
-                'category' => $row->category,
-                'color' => $row->color,
-                'total' => (float) $row->total,
-            ]);
-
-        $allTimeIncome = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'income'])->sum('nominal');
-        $allTimeExpense = Transaction::query()->where(['user_id' => $userId, 'tipe' => 'expense'])->sum('nominal');
-        $allTimeBalance = $allTimeIncome - $allTimeExpense;
+        $allTimeBalance = (float) ($allTimeRows['income'] ?? 0) - (float) ($allTimeRows['expense'] ?? 0);
 
         return response()->json([
             'total_income' => (float) $totalIncome,
@@ -206,5 +202,24 @@ class DashboardController extends Controller
             'current_month_transaction_count' => $currentMonthTransactionCount,
             'current_month_category_breakdown' => $currentMonthCategoryBreakdown,
         ]);
+    }
+
+    private function getExpenseCategoryBreakdown(int $userId, string $startDate, string $endDate): Collection
+    {
+        return Transaction::query()
+            ->where('transactions.user_id', $userId)
+            ->where('transactions.tipe', 'expense')
+            ->whereDate('transactions.tanggal', '>=', $startDate)
+            ->whereDate('transactions.tanggal', '<=', $endDate)
+            ->selectRaw('categories.nama_kategori as category, categories.color, SUM(transactions.nominal) as total')
+            ->join('categories', 'transactions.category_id', '=', 'categories.id')
+            ->groupBy('categories.id', 'categories.nama_kategori', 'categories.color')
+            ->orderByDesc('total')
+            ->get()
+            ->map(fn ($row) => [
+                'category' => $row->category,
+                'color' => $row->color,
+                'total' => (float) $row->total,
+            ]);
     }
 }

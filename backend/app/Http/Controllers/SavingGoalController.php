@@ -2,12 +2,34 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Category;
 use App\Models\SavingGoal;
+use App\Models\Transaction;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class SavingGoalController extends Controller
 {
+    private function findOrCreateSavingCategory(int $userId): Category
+    {
+        $category = Category::where(function ($query) use ($userId) {
+            $query->whereNull('user_id')->orWhere('user_id', $userId);
+        })->where('nama_kategori', 'Menabung')->first();
+
+        if (!$category) {
+            $category = Category::create([
+                'user_id' => $userId,
+                'nama_kategori' => 'Menabung',
+                'icon' => 'piggy-bank',
+                'color' => '#FFD93D',
+            ]);
+        }
+
+        return $category;
+    }
+
     public function index(Request $request): JsonResponse
     {
         $goals = SavingGoal::where('user_id', $request->user()->id)->orderBy('target_tanggal', 'asc')->get();
@@ -18,46 +40,35 @@ class SavingGoalController extends Controller
     {
         $validated = $request->validate([
             'nama_goal' => 'required|string|max:255',
-            'target_nominal' => 'required|numeric|min:0',
-            'terkumpul_nominal' => 'nullable|numeric|min:0',
+            'target_nominal' => 'required|numeric|min:1|max:9999999999999.99',
+            'terkumpul_nominal' => 'nullable|numeric|min:0|max:9999999999999.99',
             'target_tanggal' => 'required|date',
             'keterangan' => 'nullable|string|max:1000',
         ]);
 
-        if (!isset($validated['terkumpul_nominal'])) {
-            $validated['terkumpul_nominal'] = 0;
-        }
-
-        $validated['status'] = $validated['terkumpul_nominal'] >= $validated['target_nominal'] ? 'achieved' : 'active';
+        $validated['terkumpul_nominal'] = $validated['terkumpul_nominal'] ?? 0;
+        $validated['status'] = (float) $validated['terkumpul_nominal'] >= (float) $validated['target_nominal'] ? 'achieved' : 'active';
         $validated['user_id'] = $request->user()->id;
 
-        $goal = SavingGoal::create($validated);
+        $goal = DB::transaction(function () use ($validated, $request) {
+            $goal = SavingGoal::create($validated);
 
-        if ($validated['terkumpul_nominal'] > 0) {
-            $request->user()->updateStreak();
+            if ((float) $validated['terkumpul_nominal'] > 0) {
+                $request->user()->updateStreak();
+                $category = $this->findOrCreateSavingCategory($request->user()->id);
 
-            $category = \App\Models\Category::where(function ($query) use ($request) {
-                $query->whereNull('user_id')->orWhere('user_id', $request->user()->id);
-            })->where('nama_kategori', 'Menabung')->first();
-
-            if (!$category) {
-                $category = \App\Models\Category::create([
+                Transaction::create([
                     'user_id' => $request->user()->id,
-                    'nama_kategori' => 'Menabung',
-                    'icon' => 'piggy-bank',
-                    'color' => '#FFD93D',
+                    'category_id' => $category->id,
+                    'tanggal' => now()->format('Y-m-d'),
+                    'nominal' => $validated['terkumpul_nominal'],
+                    'tipe' => 'expense',
+                    'keterangan' => 'Tabungan awal target: ' . $goal->nama_goal,
                 ]);
             }
 
-            \App\Models\Transaction::create([
-                'user_id' => $request->user()->id,
-                'category_id' => $category->id,
-                'tanggal' => now()->format('Y-m-d'),
-                'nominal' => $validated['terkumpul_nominal'],
-                'tipe' => 'expense',
-                'keterangan' => 'Tabungan awal target: ' . $goal->nama_goal,
-            ]);
-        }
+            return $goal;
+        });
 
         return response()->json($goal, 201);
     }
@@ -75,22 +86,31 @@ class SavingGoalController extends Controller
         if ($savingGoal->user_id !== $request->user()->id) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
+
+        // Only metadata is editable via PUT; terkumpul_nominal & status are exclusively
+        // managed server-side through addFunds/withdrawFunds to preserve ledger integrity.
         $validated = $request->validate([
             'nama_goal' => 'required|string|max:255',
-            'target_nominal' => 'required|numeric|min:0',
-            'terkumpul_nominal' => 'required|numeric|min:0',
+            'target_nominal' => 'required|numeric|min:1|max:9999999999999.99',
             'target_tanggal' => 'required|date',
             'keterangan' => 'nullable|string|max:1000',
-            'status' => 'nullable|in:active,achieved',
         ]);
 
-        if (!isset($validated['status'])) {
-            $validated['status'] = $validated['terkumpul_nominal'] >= $validated['target_nominal'] ? 'achieved' : 'active';
-        }
+        $updatedGoal = DB::transaction(function () use ($savingGoal, $validated) {
+            $lockedGoal = SavingGoal::whereKey($savingGoal->id)->lockForUpdate()->firstOrFail();
+            $status = (float) $lockedGoal->terkumpul_nominal >= (float) $validated['target_nominal']
+                ? 'achieved'
+                : 'active';
 
-        $savingGoal->update($validated);
+            $lockedGoal->update([
+                ...$validated,
+                'status' => $status,
+            ]);
 
-        return response()->json($savingGoal);
+            return $lockedGoal->fresh();
+        });
+
+        return response()->json($updatedGoal);
     }
 
     public function destroy(SavingGoal $savingGoal, Request $request): JsonResponse
@@ -108,42 +128,42 @@ class SavingGoalController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
         $validated = $request->validate([
-            'nominal' => 'required|numeric|min:1',
+            'nominal' => 'required|numeric|min:1|max:9999999999999.99',
         ]);
 
-        $newTerkumpul = $savingGoal->terkumpul_nominal + $validated['nominal'];
-        $status = $newTerkumpul >= $savingGoal->target_nominal ? 'achieved' : $savingGoal->status;
+        $updatedGoal = DB::transaction(function () use ($savingGoal, $validated, $request) {
+            $lockedGoal = SavingGoal::whereKey($savingGoal->id)->lockForUpdate()->firstOrFail();
 
-        $savingGoal->update([
-            'terkumpul_nominal' => $newTerkumpul,
-            'status' => $status,
-        ]);
+            if ($lockedGoal->status === 'achieved') {
+                throw ValidationException::withMessages([
+                    'nominal' => ['Target tabungan ini sudah tercapai.'],
+                ]);
+            }
 
-        $request->user()->updateStreak();
+            $newTerkumpul = (float) $lockedGoal->terkumpul_nominal + (float) $validated['nominal'];
+            $status = $newTerkumpul >= (float) $lockedGoal->target_nominal ? 'achieved' : 'active';
 
-        $category = \App\Models\Category::where(function ($query) use ($request) {
-            $query->whereNull('user_id')->orWhere('user_id', $request->user()->id);
-        })->where('nama_kategori', 'Menabung')->first();
-
-        if (!$category) {
-            $category = \App\Models\Category::create([
-                'user_id' => $request->user()->id,
-                'nama_kategori' => 'Menabung',
-                'icon' => 'piggy-bank',
-                'color' => '#FFD93D',
+            $lockedGoal->update([
+                'terkumpul_nominal' => $newTerkumpul,
+                'status' => $status,
             ]);
-        }
 
-        \App\Models\Transaction::create([
-            'user_id' => $request->user()->id,
-            'category_id' => $category->id,
-            'tanggal' => now()->format('Y-m-d'),
-            'nominal' => $validated['nominal'],
-            'tipe' => 'expense',
-            'keterangan' => 'Menabung untuk target: ' . $savingGoal->nama_goal,
-        ]);
+            $request->user()->updateStreak();
+            $category = $this->findOrCreateSavingCategory($request->user()->id);
 
-        return response()->json($savingGoal);
+            Transaction::create([
+                'user_id' => $request->user()->id,
+                'category_id' => $category->id,
+                'tanggal' => now()->format('Y-m-d'),
+                'nominal' => $validated['nominal'],
+                'tipe' => 'expense',
+                'keterangan' => 'Menabung untuk target: ' . $lockedGoal->nama_goal,
+            ]);
+
+            return $lockedGoal->fresh();
+        });
+
+        return response()->json($updatedGoal);
     }
 
     public function withdrawFunds(Request $request, SavingGoal $savingGoal): JsonResponse
@@ -152,39 +172,42 @@ class SavingGoalController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
         $validated = $request->validate([
-            'nominal' => 'required|numeric|min:1',
+            'nominal' => 'required|numeric|min:1|max:9999999999999.99',
         ]);
 
-        $newTerkumpul = max(0, $savingGoal->terkumpul_nominal - $validated['nominal']);
-        $status = $newTerkumpul >= $savingGoal->target_nominal ? 'achieved' : 'active';
+        $updatedGoal = DB::transaction(function () use ($savingGoal, $validated, $request) {
+            $lockedGoal = SavingGoal::whereKey($savingGoal->id)->lockForUpdate()->firstOrFail();
+            $available = (float) $lockedGoal->terkumpul_nominal;
+            $amount = (float) $validated['nominal'];
 
-        $savingGoal->update([
-            'terkumpul_nominal' => $newTerkumpul,
-            'status' => $status,
-        ]);
+            if ($amount > $available) {
+                throw ValidationException::withMessages([
+                    'nominal' => ['Nominal penarikan melebihi dana terkumpul.'],
+                ]);
+            }
 
-        $category = \App\Models\Category::where(function ($query) use ($request) {
-            $query->whereNull('user_id')->orWhere('user_id', $request->user()->id);
-        })->where('nama_kategori', 'Menabung')->first();
+            $newTerkumpul = round($available - $amount, 2);
+            $status = $newTerkumpul >= (float) $lockedGoal->target_nominal ? 'achieved' : 'active';
 
-        if (!$category) {
-            $category = \App\Models\Category::create([
-                'user_id' => $request->user()->id,
-                'nama_kategori' => 'Menabung',
-                'icon' => 'piggy-bank',
-                'color' => '#FFD93D',
+            $lockedGoal->update([
+                'terkumpul_nominal' => $newTerkumpul,
+                'status' => $status,
             ]);
-        }
 
-        \App\Models\Transaction::create([
-            'user_id' => $request->user()->id,
-            'category_id' => $category->id,
-            'tanggal' => now()->format('Y-m-d'),
-            'nominal' => $validated['nominal'],
-            'tipe' => 'income',
-            'keterangan' => 'Tarik tabungan dari target: ' . $savingGoal->nama_goal,
-        ]);
+            $category = $this->findOrCreateSavingCategory($request->user()->id);
 
-        return response()->json($savingGoal);
+            Transaction::create([
+                'user_id' => $request->user()->id,
+                'category_id' => $category->id,
+                'tanggal' => now()->format('Y-m-d'),
+                'nominal' => $amount,
+                'tipe' => 'income',
+                'keterangan' => 'Tarik tabungan dari target: ' . $lockedGoal->nama_goal,
+            ]);
+
+            return $lockedGoal->fresh();
+        });
+
+        return response()->json($updatedGoal);
     }
 }

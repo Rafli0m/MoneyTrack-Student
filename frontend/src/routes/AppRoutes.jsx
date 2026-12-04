@@ -1,16 +1,19 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import AppLayout from '../components/layout/AppLayout';
-import Login from '../pages/Login';
-import Register from '../pages/Register';
-import Dashboard from '../pages/Dashboard';
-import Transactions from '../pages/Transactions';
-import SavingGoals from '../pages/SavingGoals';
-import SavingGoalsHistory from '../pages/SavingGoalsHistory';
-import Categories from '../pages/Categories';
-import Statistics from '../pages/Statistics';
-import Reports from '../pages/Reports';
-import Profile from '../pages/Profile';
+
+const Login = lazy(() => import('../pages/Login'));
+const Register = lazy(() => import('../pages/Register'));
+const Dashboard = lazy(() => import('../pages/Dashboard'));
+const Transactions = lazy(() => import('../pages/Transactions'));
+const SavingGoals = lazy(() => import('../pages/SavingGoals'));
+const SavingGoalsHistory = lazy(() => import('../pages/SavingGoalsHistory'));
+const Categories = lazy(() => import('../pages/Categories'));
+const Statistics = lazy(() => import('../pages/Statistics'));
+const Reports = lazy(() => import('../pages/Reports'));
+const Profile = lazy(() => import('../pages/Profile'));
+const NotFound = lazy(() => import('../pages/NotFound'));
 
 const LoadingScreen = () => (
   <div style={{
@@ -86,41 +89,44 @@ const PublicRoute = ({ children }) => {
 const AppRoutes = () => {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route
-          path="/login"
-          element={
-            <PublicRoute>
-              <Login />
-            </PublicRoute>
-          }
-        />
-        <Route
-          path="/register"
-          element={
-            <PublicRoute>
-              <Register />
-            </PublicRoute>
-          }
-        />
-        <Route
-          path="/"
-          element={
-            <ProtectedRoute>
-              <AppLayout />
-            </ProtectedRoute>
-          }
-        >
-          <Route index element={<Dashboard />} />
-          <Route path="transactions" element={<Transactions />} />
-          <Route path="savings" element={<SavingGoals />} />
-          <Route path="savings-history" element={<SavingGoalsHistory />} />
-          <Route path="categories" element={<Categories />} />
-          <Route path="statistics" element={<Statistics />} />
-          <Route path="reports" element={<Reports />} />
-          <Route path="profile" element={<Profile />} />
-        </Route>
-      </Routes>
+      <Suspense fallback={<LoadingScreen />}>
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              <PublicRoute>
+                <Login />
+              </PublicRoute>
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <PublicRoute>
+                <Register />
+              </PublicRoute>
+            }
+          />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <AppLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Dashboard />} />
+            <Route path="transactions" element={<Transactions />} />
+            <Route path="savings" element={<SavingGoals />} />
+            <Route path="savings-history" element={<SavingGoalsHistory />} />
+            <Route path="categories" element={<Categories />} />
+            <Route path="statistics" element={<Statistics />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="profile" element={<Profile />} />
+          </Route>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 };
