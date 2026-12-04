@@ -1,0 +1,92 @@
+/* ═══════════════════════════════
+   App.css — Retro 90's Extras
+═══════════════════════════════ */
+
+/* Retro scanline overlay effect */
+.retro-scanlines::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0, 0, 0, 0.015) 2px,
+    rgba(0, 0, 0, 0.015) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* Retro cursor blink */
+.retro-cursor::after {
+  content: '▌';
+  animation: blink 1s step-end infinite;
+  color: var(--retro-black);
+  font-weight: bold;
+}
+
+/* Retro pixel divider */
+.retro-divider {
+  width: 100%;
+  height: 4px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--retro-black) 0px,
+    var(--retro-black) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  margin: 16px 0;
+}
+
+/* Retro marquee container */
+.retro-marquee {
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--retro-yellow);
+  border: 2px solid var(--retro-black);
+  padding: 4px 0;
+  font-family: var(--font-pixel);
+  font-size: 16px;
+  color: var(--retro-black);
+}
+
+.retro-marquee span {
+  display: inline-block;
+  animation: marquee 15s linear infinite;
+}
+
+/* Retro checkbox */
+.retro-check {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--retro-black);
+  background: var(--retro-white);
+  box-shadow: var(--shadow-sunken);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* Status bar at the bottom */
+.retro-statusbar {
+  background: var(--retro-gray);
+  border-top: 3px solid var(--retro-black);
+  padding: 4px 12px;
+  font-family: var(--font);
+  font-size: 11px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.retro-statusbar__section {
+  border: 1px solid var(--retro-gray-dark);
+  padding: 1px 8px;
+  box-shadow: var(--shadow-sunken);
+  background: var(--retro-gray-light);
+}
